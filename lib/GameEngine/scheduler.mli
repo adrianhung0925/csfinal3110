@@ -64,10 +64,18 @@ val request : running:bool -> Pattern.id -> t -> (t, reject) result
     Not_enough_energy], while [Assignments] (cost 15) is accepted and leaves
     [5.]. *)
 
-val tick : State.config -> Random.State.t -> t -> t * State.bullet list
-(** [tick c rng s] advances the scheduler by one tick and is [(s', bullets)]:
-    + Every running attack produces [Pattern.bullets_at a ~elapsed c rng] for
-      its current elapsed tick; [bullets] is all of them, from the attack
+val tick :
+  State.config ->
+  ticks_left:int ->
+  Random.State.t ->
+  t ->
+  t * State.bullet list
+(** [tick c ~ticks_left rng s] advances the scheduler by one tick and is
+    [(s', bullets)], where [ticks_left] is the semester's ticks left
+    ([State.ticks_left st]):
+    + Every running attack produces
+      [Pattern.bullets_at a ~elapsed ~ticks_left c rng] for its current
+      elapsed tick; [bullets] is all of them, from the attack
       launched earliest to the latest. Then each run's elapsed tick goes up by
       1, and runs that reach their [Pattern.duration] stop.
     + Every positive cooldown goes down by 1.

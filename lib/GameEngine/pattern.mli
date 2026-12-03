@@ -9,7 +9,8 @@
 type id =
   | Assignments
       (** An assignment name such as ["A1"] spelled out in giant block text that
-          sweeps across the arena. *)
+          sweeps across the arena. Later in the semester the assignments get
+          harder: "A2" to "A4" are bigger and faster. *)
   | Concurrency  (** Two streams of falling text that interleave randomly. *)
   | Recursion
       (** A large projectile that keeps splitting into smaller copies. *)
@@ -49,11 +50,23 @@ val duration : id -> int
     150, Pattern matching 180, Prelim 300. *)
 
 val bullets_at :
-  id -> elapsed:int -> State.config -> Random.State.t -> State.bullet list
-(** [bullets_at a ~elapsed c rng] is the bullets that attack [a] adds on tick
-    [elapsed] of its run, counting from [0] on the tick it is launched, in an
-    arena described by [c]. It is often [[]] (an attack need not add bullets
-    every tick). Every bullet starts inside the arena or touching its edge and
-    moves inward. The only randomness is drawn from [rng], so the same seed and
-    the same calls give the same bullets. Requires:
-    [0 <= elapsed < duration a]. *)
+  id ->
+  elapsed:int ->
+  ticks_left:int ->
+  State.config ->
+  Random.State.t ->
+  State.bullet list
+(** [bullets_at a ~elapsed ~ticks_left c rng] is the bullets that attack [a]
+    adds on tick [elapsed] of its run, counting from [0] on the tick it is
+    launched, in an arena described by [c], when the semester has [ticks_left]
+    ticks left. It is often [[]] (an attack need not add bullets every tick).
+    Every bullet starts inside the arena or touching its edge and moves inward.
+    The only randomness is drawn from [rng], so the same seed and the same calls
+    give the same bullets.
+
+    [ticks_left] sets the level of Assignments words: "A1" in the first quarter
+    of the semester, "A2" in the second, "A3" in the third and "A4" in the last.
+    For example, with a 5400-tick semester, a word launched with 5400 ticks left
+    is "A1" and one launched with 1000 ticks left is "A4". Other attacks do not
+    depend on it. Requires: [0 <= elapsed < duration a] and
+    [0 <= ticks_left <= c.semester_ticks]. *)

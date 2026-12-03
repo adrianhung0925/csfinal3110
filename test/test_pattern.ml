@@ -7,7 +7,7 @@ let c = State.default_config
 let all_bullets a seed =
   let rng = Random.State.make [| seed |] in
   List.init (Pattern.duration a) (fun elapsed ->
-      Pattern.bullets_at a ~elapsed c rng)
+      Pattern.bullets_at a ~elapsed ~ticks_left:c.semester_ticks c rng)
 
 (** [touches_arena (b : State.bullet)] is whether [b]'s bounding box is inside
     the arena or touching its edge. *)
@@ -26,9 +26,40 @@ let per_attack name check =
     (fun a -> name ^ ": " ^ Pattern.name a >:: fun _ -> check a)
     Pattern.all
 
+(** [assignment_word ticks_left] is the text, cell size and speed of the
+    Assignments word launched when the semester has [ticks_left] ticks left. *)
+let assignment_word ticks_left =
+  let rng = Random.State.make [| 0 |] in
+  match Pattern.bullets_at Pattern.Assignments ~elapsed:0 ~ticks_left c rng with
+  | [ { shape = Shape.Text { text; cell }; vel; _ } ] ->
+      (text, cell, Float.abs vel.x)
+  | _ -> assert_failure "expected exactly one word"
+
+let pp_word (text, cell, speed) = Printf.sprintf "(%s, %g, %g)" text cell speed
+
+(* The level is 1 + 4 * (ticks passed) / 5400, at most 4. Level n has cell size
+   6 + 2n and speed 2 + n. *)
+let level_test name ticks_left expected =
+  name >:: fun _ ->
+  assert_equal expected (assignment_word ticks_left) ~printer:pp_word
+
+let level_tests =
+  [
+    level_test "Assignments: A1 at the start of the semester" 5400
+      ("A1", 8., 3.);
+    level_test "Assignments: still A1 on the last tick of the first quarter"
+      4051 ("A1", 8., 3.);
+    level_test "Assignments: A2 from the first tick of the second quarter" 4050
+      ("A2", 10., 4.);
+    level_test "Assignments: A3 halfway through" 2700 ("A3", 12., 5.);
+    level_test "Assignments: A4 in the last quarter" 1350 ("A4", 14., 6.);
+    level_test "Assignments: A4 when the timer reaches 0" 0 ("A4", 14., 6.);
+  ]
+
 let tests =
   "Pattern"
-  >::: [
+  >::: level_tests
+       @ [
          ( "keys 1 to 5 round-trip" >:: fun _ ->
            List.iter
              (fun a -> assert_equal (Some a) (Pattern.of_key (Pattern.key a)))

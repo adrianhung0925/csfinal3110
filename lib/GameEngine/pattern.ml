@@ -77,9 +77,12 @@ let duration a = (info a).duration
 (******************************************************************************)
 (* How each attack moves. Speeds are in units per tick, sizes in units. *)
 
-(* Assignments: a word "A1" to "A4" every [assign_every] ticks. Level n has
-   cells of [assign_cell + n * assign_cell_step] and speed [assign_speed + n *
-   assign_speed_step], so later assignments are bigger and faster. *)
+(* Assignments: a word "A1" to "A4" every [assign_every] ticks. The level goes up
+   with each quarter of the semester (A1 in the first quarter, A4 in the last).
+   Level n has cells of [assign_cell + n * assign_cell_step] and speed
+   [assign_speed + n * assign_speed_step], so later assignments are bigger and
+   faster. *)
+let assign_levels = 4
 let assign_every = 45
 let assign_cell = 6.
 let assign_cell_step = 2.
@@ -131,10 +134,18 @@ let bullet a ~x ~y ~vx ~vy shape : State.bullet =
 let random_between rng lo hi =
   if hi <= lo then lo else lo +. Random.State.float rng (hi -. lo)
 
-(** [assignment c rng] is one assignment word entering from the left or right
-    edge at a random height. Random draws, in order: level, side, height. *)
-let assignment (c : State.config) rng =
-  let level = 1 + Random.State.int rng 4 in
+(** [assignment_level c ~ticks_left] is the level of an assignment launched
+    with [ticks_left] ticks of the semester left: 1 in the first quarter of the
+    semester, 2 in the second, 3 in the third and 4 in the last. *)
+let assignment_level (c : State.config) ~ticks_left =
+  let passed = c.semester_ticks - ticks_left in
+  let level = 1 + (assign_levels * passed / c.semester_ticks) in
+  if level < 1 then 1 else if level > assign_levels then assign_levels else level
+
+(** [assignment c ~ticks_left rng] is one assignment word entering from the left
+    or right edge at a random height. Random draws, in order: side, height. *)
+let assignment (c : State.config) ~ticks_left rng =
+  let level = assignment_level c ~ticks_left in
   let from_left = Random.State.bool rng in
   let n = float_of_int level in
   let shape =
@@ -191,10 +202,11 @@ let match_bar (c : State.config) rng =
   (if gap_x > 0. then [ piece 0. gap_x ] else [])
   @ if gap_x +. gap < c.arena_w then [ piece (gap_x +. gap) c.arena_w ] else []
 
-let rec bullets_at a ~elapsed c rng =
+let rec bullets_at a ~elapsed ~ticks_left c rng =
   match a with
   | Assignments ->
-      if elapsed mod assign_every = 0 then [ assignment c rng ] else []
+      if elapsed mod assign_every = 0 then [ assignment c ~ticks_left rng ]
+      else []
   | Concurrency ->
       if elapsed mod conc_every = 0 then [ concurrency_word c rng ] else []
   | Recursion ->
@@ -215,6 +227,6 @@ let rec bullets_at a ~elapsed c rng =
             List.map
               (fun (b : State.bullet) ->
                 { b with damage = (info Prelim).damage })
-              (bullets_at part ~elapsed:e c rng)
+              (bullets_at part ~elapsed:e ~ticks_left c rng)
           else [])
         prelim_script

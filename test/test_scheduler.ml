@@ -26,7 +26,7 @@ let refused ?(running = true) a s expected =
 
 (** [ticks n s] is [s] after [n] calls to [tick], ignoring the bullets. *)
 let rec ticks n s =
-  if n = 0 then s else ticks (n - 1) (fst (Scheduler.tick c (rng ()) s))
+  if n = 0 then s else ticks (n - 1) (fst (Scheduler.tick c ~ticks_left:c.semester_ticks (rng ()) s))
 
 let energy_is expected s =
   assert_equal expected (Scheduler.energy s) ~printer:string_of_float
@@ -99,8 +99,8 @@ let tests =
              (Scheduler.running s) );
          ( "tick produces the running attacks' bullets" >:: fun _ ->
            let s = launch Pattern.Assignments (full ()) in
-           let _, bullets = Scheduler.tick c (rng ()) s in
+           let _, bullets = Scheduler.tick c ~ticks_left:c.semester_ticks (rng ()) s in
            assert_equal 1 (List.length bullets) ~printer:string_of_int;
-           let _, none = Scheduler.tick c (rng ()) (full ()) in
+           let _, none = Scheduler.tick c ~ticks_left:c.semester_ticks (rng ()) (full ()) in
            assert_equal [] none );
        ]

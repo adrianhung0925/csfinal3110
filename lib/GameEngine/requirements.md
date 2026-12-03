@@ -60,9 +60,10 @@ The energy cost, cooldown and how long each attack lasts
 
 cost, cooldown, duration
 
-Gives the bullets an attack makes on one tick of its run
+Gives the bullets an attack makes on one tick of its run. ticks_left is how much of the semester is left:
+Assignments start as A1 and get bigger and faster each quarter of the semester, up to A4
 
-bullets_at : id -> elapsed:int -> config -> Random.State.t -> bullet list
+bullets_at : id -> elapsed:int -> ticks_left:int -> config -> Random.State.t -> bullet list
 
 
 Scheduler: the professor's energy bar
@@ -79,7 +80,7 @@ request : running:bool -> Pattern.id -> t -> (t, reject) result
 Runs one tick: refills energy, counts down cooldowns, and returns the bullets from every running attack, which go
 into State.step
 
-tick : State.config -> Random.State.t -> t -> t * bullet list
+tick : State.config -> ticks_left:int -> Random.State.t -> t -> t * bullet list
 
 Read functions for the professor's attack bar
 

@@ -17,7 +17,7 @@ let step_world rng ~moves ~key (st, sched) =
         | Ok s -> s
         | Error _ -> sched)
   in
-  let sched, spawned = Scheduler.tick (State.config st) rng sched in
+  let sched, spawned = Scheduler.tick (State.config st) ~ticks_left:(State.ticks_left st) rng sched in
   (State.step st ~moves ~spawned, sched)
 
 (** [moves_at t] is the keys of four students on tick [t]: each one walks in a

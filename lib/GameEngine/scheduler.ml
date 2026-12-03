@@ -68,12 +68,13 @@ let request ~running a s =
         runs = s.runs @ [ { attack = a; elapsed = 0 } ];
       }
 
-let tick c rng s =
+let tick c ~ticks_left rng s =
   (* Ask the runs for their bullets in launch order, so the random draws always
      happen in the same order. *)
   let bullets =
     List.fold_left
-      (fun acc r -> acc @ Pattern.bullets_at r.attack ~elapsed:r.elapsed c rng)
+      (fun acc r ->
+        acc @ Pattern.bullets_at r.attack ~elapsed:r.elapsed ~ticks_left c rng)
       [] s.runs
   in
   let runs =
