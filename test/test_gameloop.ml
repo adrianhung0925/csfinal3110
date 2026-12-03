@@ -246,12 +246,13 @@ let tick_tests =
       assert_equal 5397
         (State.ticks_left (state (ticks 3 (loop [ 1 ]))))
         ~printer:string_of_int );
-    ( "in the Lobby, tick changes nothing" >:: fun _ ->
+    ( "in the Lobby, students walk but the timer does not run" >:: fun _ ->
+      (* Two ticks holding right: 300 + 4 + 4 = 308. *)
       let lp = join 1 ~name:"a" (create c) in
       let lp = ticks 2 (handle (Key_down (1, Right)) lp) in
       assert_equal State.Lobby (State.phase (state lp)) ~printer:pp_phase;
       assert_equal 5400 (State.ticks_left (state lp)) ~printer:string_of_int;
-      assert_pos { x = 300.; y = 200. } 1 lp );
+      assert_pos { x = 308.; y = 200. } 1 lp );
     ( "the round finishes when the timer runs out" >:: fun _ ->
       let lp = loop ~config:{ c with semester_ticks = 2 } [ 1 ] in
       let lp = ticks 2 (handle (Key_down (1, Right)) lp) in
