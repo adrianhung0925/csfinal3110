@@ -29,17 +29,25 @@ type t = {
       (** The final ranking from [State.leaderboard] once the phase is
           [Finished], for the end-of-round screen; [[]] in every other phase, so
           it is not sent on every tick. *)
+  energy : float;
+      (** The Professor's energy, from [Scheduler.energy], for the attack bar. *)
+  max_energy : float;  (** The size of the Professor's energy bar, e.g. [100.]. *)
+  cooldowns : (int * int) list;
+      (** For each attack, its number key and the ticks left on its cooldown
+          ([0] when it can be launched), in key order [1] to [5]. *)
 }
 [@@deriving yojson]
-(** One player's view of the round after a tick. The Professor's cooldowns and
-    energy are not here yet; they will be added once the scheduler that owns
-    them exists. *)
+(** One player's view of the round after a tick, including the Professor's
+    energy and cooldowns. *)
 
-val of_state : viewer:State.student_id option -> State.t -> t
-(** [of_state ~viewer st] is the snapshot of [st] for [viewer]. [viewer] is
-    copied as given, even if it is not a student in [st], so a client that has
-    not joined yet can still be sent the lobby. For example, after one tick of a
-    round with student 1 at [{ x = 304.; y = 200. }],
+val of_state :
+  ?sched:Scheduler.t -> viewer:State.student_id option -> State.t -> t
+(** [of_state ?sched ~viewer st] is the snapshot of [st] for [viewer], with the
+    Professor's energy and cooldowns taken from [sched] (by default a full
+    energy bar and no cooldowns, as in [Scheduler.init Scheduler.default_config]).
+    [viewer] is copied as given, even if it is not a student in [st], so a
+    client that has not joined yet can still be sent the lobby. For example,
+    after one tick of a round with student 1 at [{ x = 304.; y = 200. }],
     [of_state ~viewer:(Some 1) st] has [viewer = Some 1], [phase = Running], and
     that student in [students]. *)
 

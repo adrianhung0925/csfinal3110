@@ -70,7 +70,7 @@ let run_game_server port =
               Gameloop.handle (Gameloop.Key_up (id, key)) !game_state
         | Some _, Some Input_message.Launch_assignments ->
             game_state :=
-              Gameloop.handle (Gameloop.Launch Gameloop.Assignments) !game_state
+              Gameloop.handle (Gameloop.Launch Pattern.Assignments) !game_state
         | _, None ->
             Printf.eprintf "Ignoring invalid input from client %s\n%!" client_id
         | None, Some _ ->

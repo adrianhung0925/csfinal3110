@@ -82,6 +82,28 @@ let assert_failure_raised f =
 
 let of_state_tests =
   [
+    ( "the Professor's energy and cooldowns come from the scheduler" >:: fun _ ->
+      (* Launching Assignments (key 1) costs 15 of the 100 energy and starts
+         its 30-tick cooldown; the other four keys are ready. *)
+      let sched =
+        match
+          Scheduler.request ~running:true Pattern.Assignments
+            (Scheduler.init Scheduler.default_config)
+        with
+        | Ok s -> s
+        | Error _ -> assert_failure "the launch should be allowed"
+      in
+      let snap = Snapshot.of_state ~sched ~viewer:None (running [ 1 ]) in
+      assert_equal 85. snap.energy ~printer:string_of_float;
+      assert_equal 100. snap.max_energy ~printer:string_of_float;
+      assert_equal
+        [ (1, 30); (2, 0); (3, 0); (4, 0); (5, 0) ]
+        snap.cooldowns );
+    ( "without a scheduler, the energy bar is full" >:: fun _ ->
+      let snap = Snapshot.of_state ~viewer:None (running [ 1 ]) in
+      assert_equal 100. snap.energy ~printer:string_of_float;
+      assert_equal 0 (List.length (List.filter (fun (_, n) -> n > 0) snap.cooldowns))
+        ~printer:string_of_int );
     ( "a lobby snapshot copies every field" >:: fun _ ->
       let st = lobby [ 2; 1 ] in
       let snap = Snapshot.of_state ~viewer:(Some 1) st in

@@ -4,24 +4,31 @@ type key =
   | Left
   | Right
 
-type attack = Assignments
-
 type event =
   | Key_down of State.student_id * key
   | Key_up of State.student_id * key
   | Disconnect of State.student_id
-  | Launch of attack
+  | Launch of Pattern.id
 
 type t = {
   state : State.t;
   keys : (State.student_id * State.dir) list;
-  launch : attack option;
+  launch : Pattern.id option;
+  sched : Scheduler.t;
+  seed : int;
 }
 
 let no_keys : State.dir =
   { up = false; down = false; left = false; right = false }
 
-let create c = { state = State.init c; keys = []; launch = None }
+let create ?(seed = 0) c =
+  {
+    state = State.init c;
+    keys = [];
+    launch = None;
+    sched = Scheduler.init Scheduler.default_config;
+    seed;
+  }
 let join id ~name lp = { lp with state = State.add_student id ~name lp.state }
 let start lp = { lp with state = State.start lp.state }
 
@@ -55,29 +62,44 @@ let handle e lp =
   | Disconnect id -> { lp with keys = List.remove_assoc id lp.keys }
   | Launch a -> { lp with launch = Some a }
 
-let spawn (c : State.config) = function
-  | Assignments ->
-      [
-        {
-          State.center = { x = 0.; y = c.arena_h /. 2. };
-          vel = { x = 4.; y = 0. };
-          shape = Shape.Text { text = "A1"; cell = 12. };
-          damage = 1.0;
-        };
-      ]
+(** [rng lp] is the random generator for this tick, made from the loop's seed
+    and the ticks left, so the same seed and inputs always give the same game
+    (and [replay] stays exact). *)
+let rng lp = Random.State.make [| lp.seed; State.ticks_left lp.state |]
 
 let tick lp =
-  let spawned =
+  let st = lp.state in
+  (* 1. The waiting launch, if any, goes to the scheduler, which refuses it in
+     the lobby, on cooldown, or without enough energy. *)
+  let sched =
     match lp.launch with
-    | None -> []
-    | Some a -> spawn (State.config lp.state) a
+    | None -> lp.sched
+    | Some a -> (
+        let running = State.phase st = State.Running in
+        match Scheduler.request ~running a lp.sched with
+        | Ok s -> s
+        | Error _ -> lp.sched)
   in
-  { lp with state = State.step lp.state ~moves:lp.keys ~spawned; launch = None }
+  (* 2. Every running attack adds its bullets for this tick. *)
+  let sched, spawned =
+    Scheduler.tick (State.config st) ~ticks_left:(State.ticks_left st) (rng lp)
+      sched
+  in
+  (* 3. The round moves on with the students' keys and the new bullets. *)
+  {
+    lp with
+    state = State.step st ~moves:lp.keys ~spawned;
+    sched;
+    launch = None;
+  }
 
 let state lp = lp.state
+let scheduler lp = lp.sched
 
 let snapshots lp =
-  let snap viewer = (viewer, Snapshot.of_state ~viewer lp.state) in
+  let snap viewer =
+    (viewer, Snapshot.of_state ~sched:lp.sched ~viewer lp.state)
+  in
   snap None
   :: List.map
        (fun (s : State.student) -> snap (Some s.id))

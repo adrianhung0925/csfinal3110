@@ -8,10 +8,13 @@ type t = {
   enrolled : int;
   kills : int;
   leaderboard : State.student list;
+  energy : float;
+  max_energy : float;
+  cooldowns : (int * int) list;
 }
 [@@deriving yojson]
 
-let of_state ~viewer st =
+let of_state ?(sched = Scheduler.init Scheduler.default_config) ~viewer st =
   {
     viewer;
     config = State.config st;
@@ -23,6 +26,12 @@ let of_state ~viewer st =
     kills = State.kills st;
     leaderboard =
       (if State.phase st = State.Finished then State.leaderboard st else []);
+    energy = Scheduler.energy sched;
+    max_energy = (Scheduler.config sched).max_energy;
+    cooldowns =
+      List.map
+        (fun a -> (Pattern.key a, Scheduler.cooldown_left a sched))
+        Pattern.all;
   }
 
 let me snap =
