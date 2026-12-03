@@ -217,7 +217,11 @@ let count_enrolled students =
   List.length (List.filter (fun s -> s.standing = Enrolled) students)
 
 let step st ~moves ~spawned =
-  if st.phase <> Running then st
+  if st.phase = Finished then st
+  else if st.phase = Lobby then
+    (* Before the semester starts, students can only walk around: no bullets,
+       no hits, no survival time, and the timer does not run. *)
+    { st with students = List.map (move_student st.config moves) st.students }
   else
     let c = st.config in
     (* 1. Students move. *)

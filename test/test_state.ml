@@ -63,6 +63,10 @@ let pos_test name moves expected =
   let st = State.step (round [ 1 ]) ~moves:[ (1, moves) ] ~spawned:[] in
   assert_equal expected (student 1 st).pos ~printer:pp_vec
 
+let gpa_test name st id expected =
+  name >:: fun _ ->
+  assert_equal expected (student id st).gpa ~printer:string_of_float
+
 (******************************************************************************)
 (* Setting up a round *)
 
@@ -169,16 +173,109 @@ let movement_tests =
       assert_equal
         { State.x = 304.; y = 200. }
         (student 1 st).pos ~printer:pp_vec );
-    ( "nothing moves in the lobby" >:: fun _ ->
+    ( "students walk around in the lobby, but the timer does not run" >:: fun _ ->
+      (* Two ticks holding right: 300 + 4 + 4 = 308. Still the Lobby, the timer
+         stays at 5400, and no survival time is counted yet. *)
       let lobby = State.add_student 1 ~name:"a" (State.init c) in
-      let st =
-        State.step lobby ~moves:[ (1, keys ~right:true ()) ] ~spawned:[]
+      let st = steps 2 ~moves:[ (1, keys ~right:true ()) ] lobby in
+      assert_equal { State.x = 308.; y = 200. } (student 1 st).pos
+        ~printer:pp_vec;
+      assert_equal State.Lobby (State.phase st) ~printer:pp_phase;
+      assert_equal 5400 (State.ticks_left st) ~printer:string_of_int;
+      assert_equal 0 (student 1 st).survived ~printer:string_of_int );
+    ( "the lobby ignores bullets, so nobody is hit" >:: fun _ ->
+      (* A 4.0-damage dot right on the student would drop them while Running. *)
+      let lobby = State.add_student 1 ~name:"a" (State.init c) in
+      let st = State.step lobby ~moves:[] ~spawned:[ dot 300. 200. 4.0 ] in
+      assert_equal 0 (List.length (State.bullets st)) ~printer:string_of_int;
+      assert_equal 4.0 (student 1 st).gpa ~printer:string_of_float;
+      assert_equal State.Enrolled (student 1 st).standing );
+  ]
+
+(******************************************************************************)
+(* Bullets and hits *)
+
+let moving x vx : State.bullet =
+  {
+    center = { x; y = 100. };
+    vel = { x = vx; y = 0. };
+    shape = Shape.Circle { radius = 5. };
+    damage = 0.3;
+  }
+
+let bullet_tests =
+  [
+    ( "a new bullet appears where it was spawned, then moves" >:: fun _ ->
+      let st = State.step (round [ 1 ]) ~moves:[] ~spawned:[ moving 100. 2. ] in
+      assert_equal
+        [ { State.x = 100.; y = 100. } ]
+        (List.map (fun (b : State.bullet) -> b.center) (State.bullets st));
+      let st = State.step st ~moves:[] ~spawned:[] in
+      assert_equal
+        [ { State.x = 102.; y = 100. } ]
+        (List.map (fun (b : State.bullet) -> b.center) (State.bullets st)) );
+    ( "a bullet is removed once it is entirely outside" >:: fun _ ->
+      (* Radius 5 from x = 595 at +10 per tick: 595 (inside), 605 (left edge
+         touches x = 600, kept), 615 (gone). *)
+      let st1 =
+        State.step (round [ 1 ]) ~moves:[] ~spawned:[ moving 595. 10. ]
       in
-      assert_equal lobby st );
+      let st2 = State.step st1 ~moves:[] ~spawned:[] in
+      let st3 = State.step st2 ~moves:[] ~spawned:[] in
+      assert_equal 1 (List.length (State.bullets st2)) ~printer:string_of_int;
+      assert_equal 0 (List.length (State.bullets st3)) ~printer:string_of_int );
+    ( "a hit lowers GPA and starts invulnerability" >:: fun _ ->
+      let st =
+        State.step (round [ 1 ]) ~moves:[] ~spawned:[ dot 300. 200. 0.3 ]
+      in
+      assert_equal 3.7 (student 1 st).gpa ~printer:string_of_float;
+      assert_equal 30 (student 1 st).invuln ~printer:string_of_int );
+    ( "invulnerability lasts exactly invuln_ticks" >:: fun _ ->
+      (* Hit on tick 1 by a bullet that never moves; safe on ticks 2 to 31; hit
+         again on tick 32. *)
+      let st = steps 31 ~spawned:[ dot 300. 200. 0.3 ] (round [ 1 ]) in
+      assert_equal 3.7 (student 1 st).gpa ~printer:string_of_float;
+      let st = State.step st ~moves:[] ~spawned:[] in
+      assert_equal 3.4 (student 1 st).gpa ~printer:string_of_float );
+    ( "overlapping bullets: one hit, with the largest damage" >:: fun _ ->
+      let st =
+        State.step (round [ 1 ]) ~moves:[]
+          ~spawned:[ dot 300. 200. 0.3; dot 301. 200. 0.5 ]
+      in
+      assert_equal 3.5 (student 1 st).gpa ~printer:string_of_float );
+    ( "repeated 0.4 hits reach exactly 0.0 and drop the student" >:: fun _ ->
+      (* With no invulnerability, a still bullet hits every tick: 10 hits of 0.4
+         from 4.0. Without rounding this would stop at about 6e-16. *)
+      let config = { c with invuln_ticks = 0 } in
+      let st = steps 10 ~spawned:[ dot 300. 200. 0.4 ] (round ~config [ 1 ]) in
+      assert_equal 0.0 (student 1 st).gpa ~printer:string_of_float;
+      assert_equal State.Dropped (student 1 st).standing );
+    ( "a dropped student does not move" >:: fun _ ->
+      let config = { c with invuln_ticks = 0 } in
+      let st =
+        steps 10 ~spawned:[ dot 300. 200. 0.4 ] (round ~config [ 1; 2 ])
+      in
+      let st = State.step st ~moves:[ (1, keys ~right:true ()) ] ~spawned:[] in
+      assert_equal
+        { State.x = 300.; y = 200. }
+        (student 1 st).pos ~printer:pp_vec );
   ]
 
 (******************************************************************************)
 (* Timer, results, and the end of the round *)
+
+(* Two students: on ticks 1-2, student 1 moves left to x = 292 and student 2
+   moves right to x = 308. On tick 3 a dot at x = 290 drops student 1 only
+   (student 2's square starts at x = 300). On tick 5 a dot at x = 310 drops
+   student 2, so nobody is enrolled and the round ends early. *)
+let duel () =
+  let st = round [ 1; 2 ] in
+  let apart = [ (1, keys ~left:true ()); (2, keys ~right:true ()) ] in
+  let st = steps 2 ~moves:apart st in
+  let after3 = State.step st ~moves:[] ~spawned:[ dot 290. 200. 4.0 ] in
+  let after4 = State.step after3 ~moves:[] ~spawned:[] in
+  let after5 = State.step after4 ~moves:[] ~spawned:[ dot 310. 200. 4.0 ] in
+  (after3, after5)
 
 let round_tests =
   [
@@ -205,7 +302,38 @@ let round_tests =
       assert_equal State.Running (State.phase st) ~printer:pp_phase;
       assert_equal 5396 (State.ticks_left st) ~printer:string_of_int;
       assert_equal 1 (student 1 st).survived ~printer:string_of_int );
+    ( "survived stops on the tick a student is dropped" >:: fun _ ->
+      let after3, _ = duel () in
+      assert_equal 2 (student 1 after3).survived ~printer:string_of_int;
+      assert_equal 3 (student 2 after3).survived ~printer:string_of_int;
+      assert_equal 1 (State.kills after3) ~printer:string_of_int;
+      assert_equal 1 (State.enrolled_count after3) ~printer:string_of_int;
+      assert_equal State.Running (State.phase after3) ~printer:pp_phase );
+    ( "the round ends early when everyone is dropped" >:: fun _ ->
+      let _, after5 = duel () in
+      assert_equal State.Finished (State.phase after5) ~printer:pp_phase;
+      assert_equal 5395 (State.ticks_left after5) ~printer:string_of_int;
+      assert_equal 2 (State.kills after5) ~printer:string_of_int );
+    ( "leaderboard: equal GPA 0.0, longer survival first" >:: fun _ ->
+      let _, after5 = duel () in
+      let ids =
+        List.map (fun (s : State.student) -> s.id) (State.leaderboard after5)
+      in
+      assert_equal [ 2; 1 ] ids ~printer:pp_ids );
+    ( "leaderboard: higher GPA first" >:: fun _ ->
+      let after3, _ = duel () in
+      let ids =
+        List.map (fun (s : State.student) -> s.id) (State.leaderboard after3)
+      in
+      assert_equal [ 2; 1 ] ids ~printer:pp_ids );
+    ( "leaderboard: full ties go by id" >:: fun _ ->
+      let ids =
+        List.map
+          (fun (s : State.student) -> s.id)
+          (State.leaderboard (round [ 3; 1; 2 ]))
+      in
+      assert_equal [ 1; 2; 3 ] ids ~printer:pp_ids );
   ]
 
 let tests =
-  "State" >::: setup_tests @ movement_tests @ round_tests
+  "State" >::: setup_tests @ movement_tests @ bullet_tests @ round_tests
