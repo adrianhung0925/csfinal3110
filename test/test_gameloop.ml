@@ -68,14 +68,13 @@ let rec ticks n lp = if n = 0 then lp else ticks (n - 1) (tick lp)
 let assert_pos expected id lp =
   assert_equal expected (pos id lp) ~printer:pp_vec
 
-(** The one bullet that [Launch Assignments] spawns with [default_config]. *)
-let a1 : State.bullet =
-  {
-    center = { x = 0.; y = 200. };
-    vel = { x = 4.; y = 0. };
-    shape = Shape.Text { text = "A1"; cell = 12. };
-    damage = 1.0;
-  }
+(** [the_bullet lp] is the only bullet in [lp]; fails the test otherwise. *)
+let the_bullet lp =
+  match State.bullets (state lp) with
+  | [ b ] -> b
+  | bs ->
+      assert_failure
+        (Printf.sprintf "expected 1 bullet, got %d" (List.length bs))
 
 (******************************************************************************)
 (* Setting up a round *)
@@ -267,51 +266,67 @@ let tick_tests =
 
 let attack_tests =
   [
-    ( "Launch Assignments spawns one A1 bullet on the left wall" >:: fun _ ->
-      let lp = tick (handle (Launch Assignments) (loop [ 1 ])) in
-      assert_equal [ a1 ] (State.bullets (state lp)) );
+    ( "Launch Pattern.Assignments spawns one A1 word at the left or right wall"
+    >:: fun _ ->
+      (* Early in the semester the word is "A1" with cells of 8: 11 * 8 = 88
+         wide, so it starts just outside a wall at x = -44 or 600 + 44 = 644,
+         moving inward at 3 units per tick, with Assignments' damage 0.3. *)
+      let b = the_bullet (tick (handle (Launch Pattern.Assignments) (loop [ 1 ]))) in
+      assert_equal (Shape.Text { text = "A1"; cell = 8. }) b.shape;
+      assert_equal 0.3 b.damage ~printer:string_of_float;
+      assert_equal 3. (Float.abs b.vel.x) ~printer:string_of_float;
+      assert_bool "starts at a wall" (b.center.x = -44. || b.center.x = 644.) );
     ( "nothing spawns before the tick" >:: fun _ ->
-      let lp = handle (Launch Assignments) (loop [ 1 ]) in
+      let lp = handle (Launch Pattern.Assignments) (loop [ 1 ]) in
       assert_equal [] (State.bullets (state lp)) );
-    ( "the attack is used up after one tick and the bullet moves" >:: fun _ ->
-      let lp = ticks 2 (handle (Launch Assignments) (loop [ 1 ])) in
-      match State.bullets (state lp) with
-      | [ b ] ->
-          assert_equal { State.x = 4.; y = 200. } b.center ~printer:pp_vec
-      | bs ->
-          assert_failure
-            (Printf.sprintf "expected 1 bullet, got %d" (List.length bs)) );
+    ( "the word moves 3 units per tick" >:: fun _ ->
+      let lp1 = tick (handle (Launch Pattern.Assignments) (loop [ 1 ])) in
+      let x1 = (the_bullet lp1).center.x in
+      let x2 = (the_bullet (tick lp1)).center.x in
+      assert_equal 3. (Float.abs (x2 -. x1)) ~printer:string_of_float );
     ( "launching twice before a tick starts only one attack" >:: fun _ ->
       let lp =
         loop [ 1 ]
-        |> handle (Launch Assignments)
-        |> handle (Launch Assignments)
+        |> handle (Launch Pattern.Assignments)
+        |> handle (Launch Pattern.Assignments)
         |> tick
       in
       assert_equal 1
         (List.length (State.bullets (state lp)))
         ~printer:string_of_int );
-    ( "the bullet is at half the arena's height" >:: fun _ ->
-      let config = { c with arena_h = 300. } in
-      let lp = tick (handle (Launch Assignments) (loop ~config [ 1 ])) in
-      match State.bullets (state lp) with
-      | [ b ] ->
-          assert_equal { State.x = 0.; y = 150. } b.center ~printer:pp_vec
-      | _ -> assert_failure "expected exactly 1 bullet" );
-    ( "a launch in the Lobby is thrown away" >:: fun _ ->
-      let lp = join 1 ~name:"a" (create c) in
-      let lp = tick (handle (Launch Assignments) lp) in
-      let lp = tick (start lp) in
-      assert_equal [] (State.bullets (state lp)) );
-    ( "the assignment hits a student who walks into it" >:: fun _ ->
-      (* Student 1 walks left into the bullet; it costs 1.0 GPA, once. *)
+    ( "a launch spends energy and starts the cooldown" >:: fun _ ->
+      (* 100 - 15 (Assignments' cost) + 0.4 (one tick of refill) = 85.4; the
+         30-tick cooldown has 29 ticks left after this tick. *)
+      let lp = tick (handle (Launch Pattern.Assignments) (loop [ 1 ])) in
+      assert_equal 85.4 (Scheduler.energy (scheduler lp)) ~printer:string_of_float;
+      assert_equal 29
+        (Scheduler.cooldown_left Pattern.Assignments (scheduler lp))
+        ~printer:string_of_int );
+    ( "a second launch during the cooldown is refused" >:: fun _ ->
+      (* Energy is spent once: 100 - 15 + 0.4 + 0.4 = 85.8, and no second word. *)
       let lp =
         loop [ 1 ]
-        |> handle (Launch Assignments)
-        |> handle (Key_down (1, Left))
-        |> ticks 60
+        |> handle (Launch Pattern.Assignments)
+        |> tick
+        |> handle (Launch Pattern.Assignments)
+        |> tick
       in
-      assert_equal 3.0 (student 1 lp).gpa ~printer:string_of_float );
+      assert_equal 85.8 (Scheduler.energy (scheduler lp)) ~printer:string_of_float;
+      assert_equal 1 (List.length (State.bullets (state lp))) ~printer:string_of_int );
+    ( "a launch in the Lobby is refused and costs nothing" >:: fun _ ->
+      let lp = join 1 ~name:"a" (create c) in
+      let lp = tick (handle (Launch Pattern.Assignments) lp) in
+      assert_equal 100. (Scheduler.energy (scheduler lp)) ~printer:string_of_float;
+      let lp = tick (start lp) in
+      assert_equal [] (State.bullets (state lp)) );
+    ( "Recursion hits a student at the center on tick 97" >:: fun _ ->
+      (* The radius-24 circle starts at y = -24 above the center and falls 2 per
+         tick from the second tick, so after n ticks it is at -24 + 2(n - 1). It
+         touches the student's square (top edge 192) once its bottom reaches
+         192, at y = 168: n = 97. One hit of 0.3 GPA. *)
+      let lp = ticks 96 (handle (Launch Pattern.Recursion) (loop [ 1 ])) in
+      assert_equal 4.0 (student 1 lp).gpa ~printer:string_of_float;
+      assert_equal 3.7 (student 1 (tick lp)).gpa ~printer:string_of_float );
   ]
 
 (******************************************************************************)
@@ -332,24 +347,26 @@ let snapshot_tests =
       let lp =
         loop [ 1; 2 ]
         |> handle (Key_down (1, Right))
-        |> handle (Launch Assignments)
+        |> handle (Launch Pattern.Assignments)
         |> tick
       in
       List.iter
         (fun (viewer, snap) ->
-          assert_equal (Snapshot.of_state ~viewer (state lp)) snap;
+          assert_equal
+            (Snapshot.of_state ~sched:(scheduler lp) ~viewer (state lp))
+            snap;
           assert_equal viewer snap.Snapshot.viewer)
         (snapshots lp) );
     ( "a dropped student still receives snapshots" >:: fun _ ->
-      (* Student 1 starts with 1.0 GPA and walks into the assignment; student 2
-         heads to the far wall, out of reach, so the round keeps running. *)
-      let config = { c with start_gpa = 1.0 } in
+      (* Student 1 starts with 0.3 GPA and stays at the center, where Recursion's
+         first circle hits on tick 97 (0.3 damage); student 2 heads to the right
+         wall, out of reach, so the round keeps running. *)
+      let config = { c with start_gpa = 0.3 } in
       let lp =
         loop ~config [ 1; 2 ]
-        |> handle (Launch Assignments)
-        |> handle (Key_down (1, Left))
+        |> handle (Launch Pattern.Recursion)
         |> handle (Key_down (2, Right))
-        |> ticks 60
+        |> ticks 97
       in
       assert_equal State.Dropped (student 1 lp).standing;
       assert_equal State.Running (State.phase (state lp)) ~printer:pp_phase;
@@ -390,7 +407,7 @@ let replay_tests =
     ( "replay matches handling and ticking by hand" >:: fun _ ->
       let frames =
         [
-          [ Key_down (1, Down); Launch Assignments ];
+          [ Key_down (1, Down); Launch Pattern.Assignments ];
           [ Key_down (2, Left) ];
           [];
           [ Disconnect 1; Key_up (2, Left) ];
@@ -407,7 +424,7 @@ let replay_tests =
       same by_hand (replay (loop [ 1; 2 ]) frames) );
     ( "replaying the same inputs twice gives the same result" >:: fun _ ->
       let frames =
-        [ Launch Assignments; Key_down (1, Left) ] :: List.init 59 (fun _ -> [])
+        [ Launch Pattern.Assignments; Key_down (1, Left) ] :: List.init 59 (fun _ -> [])
       in
       same (replay (loop [ 1; 2 ]) frames) (replay (loop [ 1; 2 ]) frames) );
   ]
