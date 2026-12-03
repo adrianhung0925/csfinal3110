@@ -10,9 +10,9 @@
     This module is pure: every function returns a new value, and randomness
     comes only from the [Random.State.t] passed to [tick].
 
-    Each server tick, [Game_loop] calls [request] (if the Professor pressed a
-    key). With that order, an attack launched on tick [T]
-    can be launched again on tick [T + Pattern.cooldown a] *)
+    Each server tick, [Gameloop] calls [request] (if the Professor pressed a
+    key) before [tick]. With that order, an attack launched on tick [T] can be
+    launched again on tick [T + Pattern.cooldown a]. *)
 
 type config = {
   max_energy : float;  (** Size of the energy bar, e.g. [100.]. Positive. *)
