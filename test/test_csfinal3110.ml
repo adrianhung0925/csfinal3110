@@ -9,6 +9,9 @@ let () =
     >::: [
            Test_shape.tests;
            Test_state.tests;
+           Test_pattern.tests;
+           Test_scheduler.tests;
+           Test_game.tests;
            Test_input_message.tests;
            Test_gameloop.tests;
            Test_snapshot.tests;

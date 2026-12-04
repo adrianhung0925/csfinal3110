@@ -37,14 +37,17 @@ let () =
 
   let launched =
     lp
-    |> Gameloop.handle (Gameloop.Launch Gameloop.Assignments)
+    |> Gameloop.handle (Gameloop.Launch Pattern.Assignments)
     |> Gameloop.tick
   in
+  (* Early in the semester an assignment is "A1" with cells of 8, so it is
+     11 * 8 = 88 wide and enters just outside the left (x = -44) or right
+     (x = 600 + 44 = 644) wall, at a random height. *)
   (match (snap_for (Some 1) launched).Snapshot.bullets with
    | [ b ] ->
-       check "the A1 attack is a text bullet" (b.State.shape = Shape.Text { text = "A1"; cell = 12. });
-       check "the A1 bullet starts on the left wall at half the height"
-         (b.State.center = { State.x = 0.; y = 200. })
+       check "the A1 attack is a text bullet" (b.State.shape = Shape.Text { text = "A1"; cell = 8. });
+       check "the A1 bullet starts just outside the left or right wall"
+         (b.State.center.State.x = -44. || b.State.center.State.x = 644.)
    | _ -> check "the A1 attack gives exactly one bullet" false);
 
   check "block text A1 is 11 cells wide and 7 tall"

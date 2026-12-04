@@ -107,8 +107,8 @@ type dir = {
     (up and down, or left and right) cancels movement along that axis. *)
 
 (** The stage of the round. [Lobby]: the round has not started; students can
-    register, but nothing moves, there are no bullets, and the timer does not
-    run. A server that wants no lobby calls [start] right after [init].
+    join and walk around the arena, but there are no bullets or hits, and the
+    timer does not run. The Professor ends the lobby by calling [start].
     [Running]: the semester is in progress, and students can still join.
     [Finished]: the timer ran out, or at least one student joined and every
     student is [Dropped]; nothing changes after this, and [kills] and
@@ -151,9 +151,9 @@ val add_student : student_id -> name:string -> t -> t
 
 val start : t -> t
 (** [start st] begins the semester: if [st] is in phase [Lobby], it is [st] in
-    phase [Running]. Otherwise it is [st] unchanged. A round may start with no
-    students: it keeps [Running], with the timer counting down, until students
-    join. *)
+    phase [Running]. Otherwise it is [st] unchanged, so a round can only be
+    started once. A round may start with no students: it keeps [Running], with
+    the timer counting down, until students join. *)
 
 (** {1 Advancing one tick} *)
 
@@ -189,8 +189,10 @@ val step : t -> moves:(student_id * dir) list -> spawned:bullet list -> t
     So after a hit on tick [T], the student is safe on ticks [T+1] through
     [T + invuln_ticks] and can be hit again on tick [T + invuln_ticks + 1].
 
-    In phases [Lobby] and [Finished], [step] returns [st] unchanged: nobody
-    moves, [spawned] is ignored, and the timer does not run.
+    In phase [Lobby], only the first step happens: students move and are kept
+    inside the arena, but [spawned] is ignored, nobody is hit, [survived] does
+    not grow, and the timer does not run. In phase [Finished], [step] returns
+    [st] unchanged.
 
     For example, with [default_config], an [Enrolled] student at
     [{ x = 300.; y = 200. }] holding only [right] moves to
