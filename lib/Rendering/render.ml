@@ -32,15 +32,15 @@ let setup_canvas () =
   let dpr = if dpr > 0. then dpr else 1. in
   let w = int_of_float (Float.round (logical_width *. dpr)) in
   let h = int_of_float (Float.round (logical_height *. dpr)) in
-  (* Resizing the canvas reallocates its pixel buffer and resets the context,
-     so only do it when the size actually changed (first frame, zoom, or moving
-     to a screen with a different pixel density). *)
+  (* Resizing the canvas reallocates its pixel buffer and resets the context, so
+     only do it when the size actually changed (first frame, zoom, or moving to
+     a screen with a different pixel density). *)
   if canvas##.width <> w || canvas##.height <> h then begin
     canvas##.width := w;
     canvas##.height := h;
     canvas##.style##.width := Js.string (Printf.sprintf "%.0fpx" logical_width);
-    canvas##.style##.height :=
-      Js.string (Printf.sprintf "%.0fpx" logical_height);
+    canvas##.style##.height
+    := Js.string (Printf.sprintf "%.0fpx" logical_height);
     ctx##setTransform (Js.number_of_float dpr) (Js.number_of_float 0.)
       (Js.number_of_float 0.) (Js.number_of_float dpr) (Js.number_of_float 0.)
       (Js.number_of_float 0.)
@@ -282,58 +282,62 @@ let draw_timer (snapshot : Snapshot.t) =
     (num (track_y -. 18.))
 
 (*Draws the lobby banner*)
-let draw_lobby_banner (snapshot : Snapshot.t) (config:State.config) =
+let draw_lobby_banner (snapshot : Snapshot.t) (config : State.config) =
   match snapshot.viewer with
   | None -> ()
   | _ ->
-  (* center of the arena *)
-  let cx = arena_x +. (config.arena_w /. 2.)
-  and cy = arena_y +. (config.arena_h /. 2.) in
+      (* center of the arena *)
+      let cx = arena_x +. (config.arena_w /. 2.)
+      and cy = arena_y +. (config.arena_h /. 2.) in
 
-  (* dim the arena so the banner stands out *)
-  ctx##.fillStyle := Js.string "rgba(21, 25, 35, 0.85)";
-  ctx##fillRect (num arena_x) (num arena_y) (num config.arena_w)
-    (num config.arena_h);
+      (* dim the arena so the banner stands out *)
+      ctx##.fillStyle := Js.string "rgba(21, 25, 35, 0.85)";
+      ctx##fillRect (num arena_x) (num arena_y) (num config.arena_w)
+        (num config.arena_h);
 
-  (* panel *)
-  let w = 380. and h = 130. in
-  ctx##.fillStyle := Js.string "#1d2230";
-  ctx##fillRect (num (cx -. (w /. 2.))) (num (cy -. (h /. 2.))) (num w) (num h);
-  ctx##.strokeStyle := Js.string curr_player_color;
-  ctx##.lineWidth := num 2.;
-  ctx##strokeRect
-    (num (cx -. (w /. 2.)))
-    (num (cy -. (h /. 2.)))
-    (num w) (num h);
+      (* panel *)
+      let w = 380. and h = 130. in
+      ctx##.fillStyle := Js.string "#1d2230";
+      ctx##fillRect
+        (num (cx -. (w /. 2.)))
+        (num (cy -. (h /. 2.)))
+        (num w) (num h);
+      ctx##.strokeStyle := Js.string curr_player_color;
+      ctx##.lineWidth := num 2.;
+      ctx##strokeRect
+        (num (cx -. (w /. 2.)))
+        (num (cy -. (h /. 2.)))
+        (num w) (num h);
 
-  ctx##.textAlign := Js.string "center";
-  ctx##.textBaseline := Js.string "middle";
+      ctx##.textAlign := Js.string "center";
+      ctx##.textBaseline := Js.string "middle";
 
-  (* title *)
-  ctx##.font := Js.string "bold 24px sans-serif";
-  ctx##.fillStyle := Js.string other_player_color;
-  (* never wider than the panel minus 10px padding on each side *)
-  ctx##fillText_withWidth
-    (Js.string "Waiting for the Professor...")
-    (num cx)
-    (num (cy -. 30.))
-    (num (w -. 20.));
+      (* title *)
+      ctx##.font := Js.string "bold 24px sans-serif";
+      ctx##.fillStyle := Js.string other_player_color;
+      (* never wider than the panel minus 10px padding on each side *)
+      ctx##fillText_withWidth
+        (Js.string "Waiting for the Professor...")
+        (num cx)
+        (num (cy -. 30.))
+        (num (w -. 20.));
 
-  (* subtitle *)
-  ctx##.font := Js.string "14px sans-serif";
-  ctx##.fillStyle := Js.string border_color;
-  ctx##fillText
-    (Js.string "The semester starts when the Professor joins")
-    (num cx) (num cy);
+      (* subtitle *)
+      ctx##.font := Js.string "14px sans-serif";
+      ctx##.fillStyle := Js.string border_color;
+      ctx##fillText
+        (Js.string "The semester starts when the Professor joins")
+        (num cx) (num cy);
 
-  (* how many students are already in *)
-  let n = snapshot.enrolled in
-  ctx##.fillStyle := Js.string curr_player_color;
-  ctx##fillText
-    (Js.string
-       (Printf.sprintf "%d student%s enrolled" n (if n = 1 then "" else "s")))
-    (num cx)
-    (num (cy +. 30.))
+      (* how many students are already in *)
+      let n = snapshot.enrolled in
+      ctx##.fillStyle := Js.string curr_player_color;
+      ctx##fillText
+        (Js.string
+           (Printf.sprintf "%d student%s enrolled" n
+              (if n = 1 then "" else "s")))
+        (num cx)
+        (num (cy +. 30.))
 
 (* x positions of the leaderboard's columns: rank and name are left-aligned from
    the arena's left edge, GPA and survived are right-aligned from its right
@@ -342,6 +346,7 @@ let leaderboard_columns (config : State.config) =
   let right = arena_x +. config.arena_w in
   (arena_x +. 50., arena_x +. 90., right -. 140., right -. 50.)
 
+(**Draws a single row in the leaderboard.*)
 let draw_row_leaderboard (config : State.config) pos viewer
     (student : State.student) rank =
   let rank_x, name_x, gpa_x, survived_x = leaderboard_columns config in
@@ -361,7 +366,8 @@ let draw_row_leaderboard (config : State.config) pos viewer
     (Js.string (Printf.sprintf "%ds" (student.survived / 30)))
     (num survived_x) (num y)
 
-let draw_leaderboard (snapshot : Snapshot.t) config=
+(*Draws entire leaderboard in the form of a table.*)
+let draw_leaderboard (snapshot : Snapshot.t) config =
   let rank_x, name_x, gpa_x, survived_x = leaderboard_columns config in
 
   (* dim the arena *)
@@ -414,7 +420,12 @@ let draw_leaderboard (snapshot : Snapshot.t) config=
         draw_row_leaderboard config 10 snapshot.viewer me_student rank
   | None -> ()
 
-type death_anim = { x : float; y : float; start : int; mine : bool }
+type death_anim = {
+  x : float;
+  y : float;
+  start : int;
+  mine : bool;
+}
 
 let prev_students : State.student list ref = ref []
 let death_anims : death_anim list ref = ref []
@@ -434,15 +445,21 @@ let update_deaths (snapshot : Snapshot.t) =
         with
         | Some p ->
             death_anims :=
-              { x = p.pos.x; y = p.pos.y; start = now;
-                mine = snapshot.viewer = Some s.id }
+              {
+                x = p.pos.x;
+                y = p.pos.y;
+                start = now;
+                mine = snapshot.viewer = Some s.id;
+              }
               :: !death_anims
         | None -> ())
     snapshot.students;
   prev_students := snapshot.students;
   death_anims :=
     List.filter
-      (fun a -> let age = a.start - now in age >= 0 && age < death_duration)
+      (fun a ->
+        let age = a.start - now in
+        age >= 0 && age < death_duration)
       !death_anims
 
 (**Draws death animation*)
@@ -458,15 +475,20 @@ let draw_death (snapshot : Snapshot.t) (a : death_anim) =
   (* shrinking square *)
   let size = config.student_size *. (1. -. t) in
   ctx##.fillStyle := Js.string color;
-  ctx##fillRect (num (cx -. size /. 2.)) (num (cy -. size /. 2.))
+  ctx##fillRect
+    (num (cx -. (size /. 2.)))
+    (num (cy -. (size /. 2.)))
     (num size) (num size);
 
   (* expanding ring *)
   ctx##.strokeStyle := Js.string timer_warn_color;
   ctx##.lineWidth := num 3.;
   ctx##beginPath;
-  ctx##arc (num cx) (num cy) (num (8. +. 30. *. t)) (num 0.)
-    (num (2. *. Float.pi)) Js._false;
+  ctx##arc (num cx) (num cy)
+    (num (8. +. (30. *. t)))
+    (num 0.)
+    (num (2. *. Float.pi))
+    Js._false;
   ctx##stroke;
 
   (* shards *)
@@ -474,11 +496,36 @@ let draw_death (snapshot : Snapshot.t) (a : death_anim) =
     let angle = float_of_int k *. Float.pi /. 4. in
     let d = 40. *. t in
     ctx##fillRect
-      (num (cx +. cos angle *. d -. 2.))
-      (num (cy +. sin angle *. d -. 2.))
+      (num (cx +. (cos angle *. d) -. 2.))
+      (num (cy +. (sin angle *. d) -. 2.))
       (num 4.) (num 4.)
   done;
   ctx##restore
+
+(*Draws the viewer's own GPA in the left margin. Students only.*)
+let draw_gpa (snapshot : Snapshot.t) =
+  match Snapshot.me snapshot with
+  | Some s ->
+      let cx = arena_x /. 2. in
+      let color =
+        if s.State.gpa <= 1. then timer_warn_color
+        else if s.State.gpa <= 2.5 then curr_player_color
+        else border_color
+      in
+      ctx##.textAlign := Js.string "center";
+      ctx##.textBaseline := Js.string "middle";
+
+      ctx##.font := Js.string "12px sans-serif";
+      ctx##.fillStyle := Js.string border_color;
+      ctx##fillText (Js.string "GPA") (num cx) (num (arena_y +. 20.));
+
+      ctx##.font := Js.string "bold 24px sans-serif";
+      ctx##.fillStyle := Js.string color;
+      ctx##fillText
+        (Js.string (Printf.sprintf "%.2f" s.State.gpa))
+        (num cx)
+        (num (arena_y +. 48.))
+  | None -> ()
 
 (*Draws the spectator banner on a dropped student's screen.*)
 let draw_spectator_banner (snapshot : Snapshot.t) =
@@ -502,18 +549,73 @@ let draw_spectator_banner (snapshot : Snapshot.t) =
       (* title *)
       ctx##.font := Js.string "bold 18px sans-serif";
       ctx##.fillStyle := Js.string timer_warn_color;
-      ctx##fillText (Js.string "You've been dropped")
-        (num (x +. (w /. 2.))) (num (y +. 18.));
+      ctx##fillText
+        (Js.string "You've been dropped")
+        (num (x +. (w /. 2.)))
+        (num (y +. 18.));
 
       (* subtitle: how long they lasted *)
       ctx##.font := Js.string "14px sans-serif";
       ctx##.fillStyle := Js.string border_color;
       ctx##fillText
         (Js.string
-           (Printf.sprintf "Spectating until the semester ends. You survived %ds."
+           (Printf.sprintf
+              "Spectating until the semester ends. You survived %ds."
               (s.State.survived / 30)))
-        (num (x +. (w /. 2.))) (num (y +. 40.))
+        (num (x +. (w /. 2.)))
+        (num (y +. 40.))
   | _ -> ()
+
+(*Draws the Professor's energy bar above the attack slots.*)
+let draw_energy_bar (snapshot : Snapshot.t) =
+  let (config : State.config) = snapshot.config in
+  (* the track runs from 90 units right of the arena's left edge to its right
+     edge, 12 units below the arena; the label fills the 90 units before it *)
+  let track_x = arena_x +. 90. and track_y = arena_y +. config.arena_h +. 12. in
+  let track_w = config.arena_w -. 90. and track_h = 10. in
+  let frac =
+    if snapshot.max_energy > 0. then
+      Float.min 1. (Float.max 0. (snapshot.energy /. snapshot.max_energy))
+    else 0.
+  in
+
+  (* track *)
+  ctx##.fillStyle := Js.string "#0d1018";
+  ctx##fillRect (num track_x) (num track_y) (num track_w) (num track_h);
+
+  (* fill, growing left to right *)
+  ctx##.fillStyle := Js.string curr_player_color;
+  ctx##fillRect (num track_x) (num track_y)
+    (num (track_w *. frac))
+    (num track_h);
+
+  (* outline *)
+  ctx##.strokeStyle := Js.string border_color;
+  ctx##.lineWidth := num 1.;
+  ctx##strokeRect (num track_x) (num track_y) (num track_w) (num track_h);
+
+  (* a small mark at each attack's cost, so you can see what is affordable *)
+  ctx##.strokeStyle := Js.string "#8b93a1";
+  List.iter
+    (fun id ->
+      let mx = track_x +. (track_w *. Pattern.cost id /. snapshot.max_energy) in
+      ctx##beginPath;
+      ctx##moveTo (num mx) (num (track_y -. 3.));
+      ctx##lineTo (num mx) (num (track_y +. track_h +. 3.));
+      ctx##stroke)
+    Pattern.all;
+
+  (* label with the numbers, to the left of the track *)
+  ctx##.font := Js.string "12px sans-serif";
+  ctx##.textAlign := Js.string "left";
+  ctx##.textBaseline := Js.string "middle";
+  ctx##.fillStyle := Js.string border_color;
+  ctx##fillText_withWidth
+    (Js.string
+       (Printf.sprintf "Energy %.0f/%.0f" snapshot.energy snapshot.max_energy))
+    (num arena_x)
+    (num (track_y +. (track_h /. 2.)))
+    (num (track_x -. arena_x -. 6.))
 
 let render (snapshot : Snapshot.t) =
   setup_canvas ();
@@ -527,19 +629,22 @@ let render (snapshot : Snapshot.t) =
   | Running -> begin
       update_deaths snapshot;
       draw_spectator_banner snapshot;
+      draw_gpa snapshot;
       List.iter (draw_player size_student snapshot.viewer) students;
-      List.iter (fun a -> draw_death snapshot a) !death_anims;
-      (* Clip bullets to the arena so ones spawning outside the walls don't draw
-         over the border, the background or the attack bar. save/restore removes
-         the clip again before the attack bar is drawn. *)
+      (* Clip death animations and bullets to the arena, so effects near a wall
+         and bullets spawning outside it don't draw over the border, the
+         background or the attack bar. save/restore removes the clip again
+         before the timer and attack bar are drawn. *)
       ctx##save;
       ctx##beginPath;
       ctx##rect (num arena_x) (num arena_y) (num config.arena_w)
         (num config.arena_h);
       ctx##clip;
+      List.iter (fun a -> draw_death snapshot a) !death_anims;
       List.iter draw_bullet snapshot.bullets;
       ctx##restore;
       draw_timer snapshot;
 
-      if snapshot.viewer = None then render_attack_bar snapshot
+      if snapshot.viewer = None then (render_attack_bar snapshot;
+      draw_energy_bar snapshot)
     end
