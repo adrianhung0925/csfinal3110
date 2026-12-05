@@ -68,7 +68,11 @@ let () =
           send_input (Input_message.Key_down key);
           Dom.preventDefault ev
       | None ->
-          if k = " " then begin
+          if k = "Enter" then begin
+            send_input Input_message.Start_game;
+            Dom.preventDefault ev
+          end
+          else if k = " " then begin
             send_input Input_message.Launch_assignments;
             Dom.preventDefault ev
           end);
