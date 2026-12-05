@@ -12,65 +12,76 @@ let parse_port value =
         value;
       exit 2
 
+type client_role =
+  | Professor
+  | Student of State.student_id
+
 let run_game_server port =
   let game_state = ref (Gameloop.create State.default_config) in
 
-  (*all players who ever connected*)
-  let player_ids = Hashtbl.create 8 in
+  (*Roles persist across disconnects so reconnecting clients keep their role.*)
+  let client_roles = Hashtbl.create 8 in
+  let professor_assigned = ref false in
   (*only the active connections*)
   let connected_clients = Hashtbl.create 8 in
   let next_player_id = ref 0 in
   Networker.Server.start_server_background port;
-  let assign_player client_id =
-    match Hashtbl.find_opt player_ids client_id with
-    (*Handle a reconnecting player.*)
-    | Some id -> Some id
+  let assign_role client_id =
+    match Hashtbl.find_opt client_roles client_id with
+    (*Handle a reconnecting client.*)
+    | Some role -> Some role
     (*No new connections when the game is finished*)
     | None when State.phase (Gameloop.state !game_state) = State.Finished ->
         None
-    (*Normal new player joining*)
+    | None when not !professor_assigned ->
+        professor_assigned := true;
+        Hashtbl.add client_roles client_id Professor;
+        Some Professor
+    (*Normal student joining*)
     | None ->
         incr next_player_id;
         let name = Printf.sprintf "P%d" !next_player_id in
-        game_state :=
-          Gameloop.join !next_player_id ~name !game_state
-          |>
-          (*Game starts after a single player joins. Lobby should fix this
-            later. Also fix starting for every new player*)
-          Gameloop.start;
-        Hashtbl.add player_ids client_id !next_player_id;
-        Some !next_player_id
+        game_state := Gameloop.join !next_player_id ~name !game_state;
+        let role = Student !next_player_id in
+        Hashtbl.add client_roles client_id role;
+        Some role
   in
   let handle_event event =
     match event with
     | Networker.Server.Client_connected client_id ->
         (*replace is just add if it doesn't already exist*)
         Hashtbl.replace connected_clients client_id ();
-        ignore (assign_player client_id)
+        ignore (assign_role client_id)
     (*handle a disconnecting player*)
     | Networker.Server.Client_disconnected client_id -> (
         Hashtbl.remove connected_clients client_id;
-        match Hashtbl.find_opt player_ids client_id with
-        | Some id ->
+        match Hashtbl.find_opt client_roles client_id with
+        | Some (Student id) ->
             game_state := Gameloop.handle (Gameloop.Disconnect id) !game_state
-        | None -> ())
+        | Some Professor | None -> ())
     (*Handle client messages like inputs*)
     | Networker.Server.Client_message (client_id, message) -> (
-        (*this code currently does the peeling apart of messsages. This code
-          should be moved to Game_loop to handle strings?*)
         match
-          ( Hashtbl.find_opt player_ids client_id,
+          ( Hashtbl.find_opt client_roles client_id,
             Input_message.of_string message )
         with
-        | Some id, Some (Input_message.Key_down key) ->
+        | Some (Student id), Some (Input_message.Key_down key) ->
             game_state :=
               Gameloop.handle (Gameloop.Key_down (id, key)) !game_state
-        | Some id, Some (Input_message.Key_up key) ->
+        | Some (Student id), Some (Input_message.Key_up key) ->
             game_state :=
               Gameloop.handle (Gameloop.Key_up (id, key)) !game_state
-        | Some _, Some Input_message.Launch_assignments ->
+        | Some Professor, Some Input_message.Start_game ->
+            game_state := Gameloop.start !game_state
+        | Some Professor, Some Input_message.Launch_assignments ->
             game_state :=
               Gameloop.handle (Gameloop.Launch Gameloop.Assignments) !game_state
+        | ( Some (Student _),
+            Some (Input_message.Start_game | Input_message.Launch_assignments) )
+        | ( Some Professor,
+            Some (Input_message.Key_down _ | Input_message.Key_up _) ) ->
+            Printf.eprintf "Ignoring input not allowed for client %s\n%!"
+              client_id
         | _, None ->
             Printf.eprintf "Ignoring invalid input from client %s\n%!" client_id
         | None, Some _ ->
@@ -92,8 +103,9 @@ let run_game_server port =
     Hashtbl.iter
       (fun client_id () ->
         let snapshot =
-          match Hashtbl.find_opt player_ids client_id with
-          | Some id -> List.assoc_opt (Some id) snapshots
+          match Hashtbl.find_opt client_roles client_id with
+          | Some Professor -> List.assoc_opt None snapshots
+          | Some (Student id) -> List.assoc_opt (Some id) snapshots
           | None -> None
         in
         let snapshot =

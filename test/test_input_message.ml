@@ -11,6 +11,7 @@ let test_round_trip _ =
       Input_message.Key_up Gameloop.Down;
       Input_message.Key_up Gameloop.Left;
       Input_message.Key_up Gameloop.Right;
+      Input_message.Start_game;
       Input_message.Launch_assignments;
     ]
   in
