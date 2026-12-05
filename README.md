@@ -52,14 +52,16 @@ dune build demo/demo.bc.js
 python3 -m http.server 8000 --bind 0.0.0.0 --directory .
 
 
-Each device can open `http://<host-LAN-IP>:8000/demo/index.html`, enter
-`ws://<host-LAN-IP>:9001` as the WebSocket URL, and choose a unique client ID.
-The browser sends key-down, key-up, and launch inputs to the server; the server
-advances the shared game loop and returns each player's snapshot for rendering.
-Input messages are one-line values such as `KEY_DOWN:ArrowUp` and
-`LAUNCH:ASSIGNMENTS`.
+Each device can open `http://<host-LAN-IP>:8000/demo/index.html` and choose a
+unique client ID. The browser connects to the WebSocket gateway on the same
+hostname at port `9001`. It sends key-down, key-up, and launch inputs to the
+server; the server advances the shared game loop and returns each player's
+snapshot for rendering. Input messages are one-line values such as
+`KEY_DOWN:ArrowUp` and `LAUNCH:ASSIGNMENTS`.
 
 The gateway forwards WebSocket text messages to the server's newline-delimited
 TCP protocol. `WS_HOST`, `WS_PORT`, `TCP_HOST`, and `TCP_PORT` can be used to
-change its bind address or server destination. Allow ports 8000 and 9001 through
-the host firewall for LAN access. Expose the gateway only on a trusted network.
+change its bind address or server destination. The browser demo expects the
+gateway on port `9001`; if you change `WS_PORT`, update that port in
+`demo/demo.ml`. Allow ports 8000 and 9001 through the host firewall for LAN
+access. Expose the gateway only on a trusted network.

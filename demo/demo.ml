@@ -13,6 +13,8 @@ let set_status message =
 let status_to_string = function
   | Networker_browser.Browser_client.Connecting -> "Connecting..."
   | Connected -> "Connected"
+  | Rejected "ID_REJECTED: client ID is already in use" ->
+      "That client ID is already in use. Please choose a different ID."
   | Rejected message -> "Rejected: " ^ message
   | Disconnected -> "Disconnected"
   | Error message -> "Connection error: " ^ message
@@ -28,19 +30,26 @@ let send_input input =
       with Invalid_argument error -> set_status error)
   | Some _ | None -> ()
 
+let websocket_url () =
+  let location = Dom_html.window##.location in
+  let scheme =
+    if Js.to_string location##.protocol = "https:" then "wss" else "ws"
+  in
+  Printf.sprintf "%s://%s:9001" scheme
+    (Js.to_string location##.hostname)
+
 let connect () =
-  let url_input = input_element "server-url" in
   let client_id_input = input_element "client-id" in
-  let url = Js.to_string url_input##.value in
   let client_id = Js.to_string client_id_input##.value in
-  if url = "" || client_id = "" then
-    set_status "Enter a WebSocket URL and a unique client ID."
+  if client_id = "" then
+    set_status "Enter a unique client ID."
   else (
     Option.iter Networker_browser.Browser_client.close !connection;
     try
       connection :=
         Some
-          (Networker_browser.Browser_client.connect ~url ~client_id
+          (Networker_browser.Browser_client.connect
+             ~url:(websocket_url ()) ~client_id
              ~on_status:(fun status -> set_status (status_to_string status))
              ~on_message:(fun message ->
                try Rendering.Render.render (Snapshot.of_string message)
