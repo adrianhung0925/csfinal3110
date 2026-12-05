@@ -18,12 +18,14 @@ let set_status message =
 
 let status_to_string = function
   | Networker_browser.Browser_client.Connecting -> "Connecting..."
-  | Connected -> "Connected"
-  | Rejected "ID_REJECTED: client ID is already in use" ->
+  | Networker_browser.Browser_client.Connected -> "Connected"
+  | Networker_browser.Browser_client.Rejected
+      "ID_REJECTED: client ID is already in use" ->
       "That client ID is already in use. Please choose a different ID."
-  | Rejected message -> "Rejected: " ^ message
-  | Disconnected -> "Disconnected"
-  | Error message -> "Connection error: " ^ message
+  | Networker_browser.Browser_client.Rejected message -> "Rejected: " ^ message
+  | Networker_browser.Browser_client.Disconnected -> "Disconnected"
+  | Networker_browser.Browser_client.Error message ->
+      "Connection error: " ^ message
 
 let send_input input =
   match !connection with
@@ -41,14 +43,42 @@ let websocket_url () =
   let scheme =
     if Js.to_string location##.protocol = "https:" then "wss" else "ws"
   in
-  Printf.sprintf "%s://%s:9001" scheme
-    (Js.to_string location##.hostname)
+  Printf.sprintf "%s://%s:9001" scheme (Js.to_string location##.hostname)
+
+let typing () =
+  Js.Opt.case
+    Dom_html.document##.activeElement
+    (fun () -> false)
+    (fun element ->
+      match Js.Opt.to_option (Dom_html.CoerceTo.input element) with
+      | Some _ -> true
+      | None ->
+          Option.is_some (Js.Opt.to_option (Dom_html.CoerceTo.textarea element)))
+
+let rec show_snapshot snapshot =
+  Rendering.Render.render snapshot;
+  set_standing
+    (Option.map
+       (fun (student : State.student) -> student.State.standing)
+       (Snapshot.me snapshot))
+
+and set_standing new_standing =
+  if new_standing <> !standing then begin
+    if not (Input.can_move new_standing) then handle_key Input.Blur;
+    standing := new_standing
+  end
+
+and handle_key event =
+  if Input.can_move !standing then begin
+    let keys', changes = Input.update event !keys in
+    keys := keys';
+    List.iter (fun change -> send_input (Input.to_message change)) changes
+  end
 
 let connect () =
   let client_id_input = input_element "client-id" in
   let client_id = Js.to_string client_id_input##.value in
-  if client_id = "" then
-    set_status "Enter a unique client ID."
+  if client_id = "" then set_status "Enter a unique client ID."
   else (
     Option.iter Networker_browser.Browser_client.close !connection;
     keys := Input.empty;
@@ -56,8 +86,8 @@ let connect () =
     try
       connection :=
         Some
-          (Networker_browser.Browser_client.connect
-             ~url:(websocket_url ()) ~client_id
+          (Networker_browser.Browser_client.connect ~url:(websocket_url ())
+             ~client_id
              ~on_status:(fun status -> set_status (status_to_string status))
              ~on_message:(fun message ->
                try show_snapshot (Snapshot.of_string message)
@@ -79,20 +109,22 @@ let () =
         Js._false);
   Dom_html.document##.onkeydown
   := Dom_html.handler (fun ev ->
-      let k = key_of ev in
-      (match Gameloop.key_of_string k with
-      | Some key ->
-          send_input (Input_message.Key_down key);
-          Dom.preventDefault ev
-      | None ->
-          if k = "Enter" then begin
-            send_input Input_message.Start_game;
+      if not (typing ()) then begin
+        let k = key_of ev in
+        match Gameloop.key_of_string k with
+        | Some _ ->
+            handle_key (Input.Key_down k);
             Dom.preventDefault ev
-          end
-          else if k = " " then begin
-            send_input Input_message.Launch_assignments;
-            Dom.preventDefault ev
-          end);
+        | None ->
+            if k = "Enter" then begin
+              send_input Input_message.Start_game;
+              Dom.preventDefault ev
+            end
+            else if k = " " then begin
+              send_input Input_message.Launch_assignments;
+              Dom.preventDefault ev
+            end
+      end;
       Js._true);
   Dom_html.document##.onkeyup
   := Dom_html.handler (fun ev ->

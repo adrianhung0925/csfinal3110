@@ -75,7 +75,9 @@ let run_game_server port =
             game_state := Gameloop.start !game_state
         | Some Professor, Some Input_message.Launch_assignments ->
             game_state :=
-              Gameloop.handle (Gameloop.Launch Gameloop.Assignments) !game_state
+              Gameloop.handle
+                (Gameloop.Launch Pattern.Assignments)
+                !game_state
         | ( Some (Student _),
             Some (Input_message.Start_game | Input_message.Launch_assignments) )
         | ( Some Professor,
