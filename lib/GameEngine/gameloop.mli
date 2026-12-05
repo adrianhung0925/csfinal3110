@@ -20,31 +20,33 @@ type key =
   | Left
   | Right
 
-(** An attack the Professor can launch. Only [Assignments] exists for now. *)
-type attack = Assignments
-
 (** One input from a player, as delivered by the networking library.
     - [Key_down (id, k)]: student [id] started holding [k].
     - [Key_up (id, k)]: student [id] released [k].
     - [Disconnect id]: student [id]'s browser disconnected. Their held keys are
       forgotten, so they stand still until they come back and press a key again
       (see [State.step]).
-    - [Launch a]: the Professor launched attack [a]. *)
+    - [Launch a]: the Professor launched attack [a] (one of [Pattern]'s five
+      attacks). *)
 type event =
   | Key_down of State.student_id * key
   | Key_up of State.student_id * key
   | Disconnect of State.student_id
-  | Launch of attack
+  | Launch of Pattern.id
 
 type t
 (** The server's loop: the current [State.t], the keys each student is holding,
-    and the attack waiting to be launched on the next tick, if any. *)
+    the attack waiting to be launched on the next tick, if any, and the
+    Professor's [Scheduler.t] (energy, cooldowns and running attacks). *)
 
 (** {1 Setting up a round} *)
 
-val create : State.config -> t
-(** [create c] is a loop around [State.init c], with no keys held and no attack
-    waiting. Raises [Invalid_argument] if [State.init c] does. *)
+val create : ?seed:int -> State.config -> t
+(** [create ?seed c] is a loop around [State.init c], with no keys held, no
+    attack waiting, and a full energy bar ([Scheduler.default_config]). [seed]
+    (default [0]) decides the attacks' random choices: the same seed and the
+    same inputs always give the same game. Raises [Invalid_argument] if
+    [State.init c] does. *)
 
 val join : State.student_id -> name:string -> t -> t
 (** [join id ~name lp] adds student [id] called [name] to the round, as in
@@ -67,22 +69,23 @@ val handle : event -> t -> t
     Pressing a key that is already held, or releasing one that is not, changes
     nothing. Keys from ids that are not students are recorded but ignored by
     [State.step]. If the Professor launches more than once before a tick, only
-    the last launch counts, so at most one attack starts per tick. Launches are
-    not limited by cooldowns or energy yet; that is the scheduler's job once it
-    exists. *)
+    the last launch counts, so at most one attack starts per tick. Whether the
+    launch is allowed (energy, cooldown, round started) is decided by the
+    scheduler on the next [tick]. *)
 
 val tick : t -> t
-(** [tick lp] advances the round by one tick with [State.step], using the keys
-    each student is currently holding as [moves], and the bullets of the waiting
-    attack, if any, as [spawned]. Held keys stay held for the next tick; the
-    waiting attack is used up. In phases [Lobby] and [Finished] nothing changes
-    except that a waiting attack is thrown away, because [State.step] ignores
-    [spawned] there.
+(** [tick lp] advances the round by one tick:
+    + The waiting launch, if any, goes to [Scheduler.request]. It is refused
+      (and thrown away) in the [Lobby] or [Finished] phase, while the attack is
+      on cooldown, or without enough energy.
+    + [Scheduler.tick] refills energy, counts cooldowns down, and gives the
+      bullets every running attack makes this tick.
+    + [State.step] moves the round on, using the keys each student is holding
+      as [moves] and those bullets as [spawned].
 
-    [Launch Assignments] spawns one bullet: the text ["A1"] in the block font
-    with [cell = 12.], centered on the arena's left wall at half its height
-    (with the default arena, [{ x = 0.; y = 200. }]), moving right at [4.] units
-    per tick, and taking [1.0] GPA per hit.
+    Held keys stay held for the next tick; the waiting launch is used up. The
+    attacks' random choices come from the loop's seed and the ticks left, so
+    [replay] always gives the same result.
 
     For example, after [handle (Key_down (1, Right))], each [tick] moves student
     1 right by [speed] until [handle (Key_up (1, Right))]. *)
@@ -92,6 +95,10 @@ val tick : t -> t
 val state : t -> State.t
 (** [state lp] is the current game state. *)
 
+val scheduler : t -> Scheduler.t
+(** [scheduler lp] is the Professor's energy bar, cooldowns and running attacks,
+    for the attack bar on screen. *)
+
 val held : State.student_id -> t -> State.dir
 (** [held id lp] is the keys student [id] is holding; all [false] if none, or if
     [id] is not known. *)
@@ -100,8 +107,9 @@ val snapshots : t -> (State.student_id option * Snapshot.t) list
 (** [snapshots lp] is the snapshot to send to each player: first [(None, s)] for
     the Professor, then [(Some id, s)] for every student in ascending id order,
     whatever their standing (a [Dropped] student still receives snapshots to
-    spectate). Each [s] is [Snapshot.of_state ~viewer (state lp)] for that
-    player. *)
+    spectate). Each [s] is
+    [Snapshot.of_state ~sched:(scheduler lp) ~viewer (state lp)] for that
+    player, so it also carries the Professor's energy and cooldowns. *)
 
 (** {1 Replaying recorded inputs} *)
 

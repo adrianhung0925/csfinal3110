@@ -2,6 +2,12 @@ open Js_of_ocaml
 
 let connection : Networker_browser.Browser_client.t option ref = ref None
 
+(* Keyboard state (Artyom): the arrow keys this player holds, and their standing
+   from the latest snapshot. Only real changes are sent; see
+   lib/Client/input.mli. *)
+let keys = ref Input.empty
+let standing : State.standing option ref = ref None
+
 let input_element id =
   Option.get (Dom_html.getElementById_coerce id Dom_html.CoerceTo.input)
 
@@ -45,6 +51,8 @@ let connect () =
     set_status "Enter a unique client ID."
   else (
     Option.iter Networker_browser.Browser_client.close !connection;
+    keys := Input.empty;
+    standing := None;
     try
       connection :=
         Some
@@ -52,7 +60,7 @@ let connect () =
              ~url:(websocket_url ()) ~client_id
              ~on_status:(fun status -> set_status (status_to_string status))
              ~on_message:(fun message ->
-               try Rendering.Render.render (Snapshot.of_string message)
+               try show_snapshot (Snapshot.of_string message)
                with Failure error ->
                  set_status ("Invalid game snapshot: " ^ error)));
       set_status "Connecting..."
@@ -88,7 +96,11 @@ let () =
       Js._true);
   Dom_html.document##.onkeyup
   := Dom_html.handler (fun ev ->
-      (match Gameloop.key_of_string (key_of ev) with
-      | Some key -> send_input (Input_message.Key_up key)
-      | None -> ());
-      Js._true)
+      if not (typing ()) then handle_key (Input.Key_up (key_of ev));
+      Js._true);
+  (* Switching tabs or windows hides the key releases from the page, so release
+     every held key now. *)
+  Dom_html.window##.onblur :=
+    Dom_html.handler (fun _ ->
+        handle_key Input.Blur;
+        Js._true)
