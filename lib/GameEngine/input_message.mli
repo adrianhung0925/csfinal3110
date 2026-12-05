@@ -3,6 +3,7 @@
 type t =
   | Key_down of Gameloop.key
   | Key_up of Gameloop.key
+  | Start_game
   | Launch_assignments
 
 val to_string : t -> string

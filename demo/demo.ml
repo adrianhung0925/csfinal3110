@@ -19,6 +19,8 @@ let set_status message =
 let status_to_string = function
   | Networker_browser.Browser_client.Connecting -> "Connecting..."
   | Connected -> "Connected"
+  | Rejected "ID_REJECTED: client ID is already in use" ->
+      "That client ID is already in use. Please choose a different ID."
   | Rejected message -> "Rejected: " ^ message
   | Disconnected -> "Disconnected"
   | Error message -> "Connection error: " ^ message
@@ -34,47 +36,19 @@ let send_input input =
       with Invalid_argument error -> set_status error)
   | Some _ | None -> ()
 
-(** [handle_key e] applies keyboard event [e] while this player controls a
-    square, and sends one message for each arrow key that starts or stops being
-    held. Auto-repeated key-downs send nothing, and [Input.Blur] releases every
-    held key. *)
-let handle_key e =
-  if Input.can_move !standing then begin
-    let keys', changes = Input.update e !keys in
-    keys := keys';
-    List.iter (fun c -> send_input (Input.to_message c)) changes
-  end
-
-(** [set_standing s] records this player's standing from a snapshot. When the
-    player loses their controls (they were dropped), every held key is released
-    first, so the server stops moving them. *)
-let set_standing s =
-  if s <> !standing then begin
-    if not (Input.can_move s) then handle_key Input.Blur;
-    standing := s
-  end
-
-(** [show_snapshot snap] draws [snap] and updates this player's standing. *)
-let show_snapshot snap =
-  Rendering.Render.render snap;
-  set_standing
-    (Option.map (fun (s : State.student) -> s.standing) (Snapshot.me snap))
-
-(** [typing ()] is whether a text box has the keyboard, so keys are left to it
-    instead of moving the square. *)
-let typing () =
-  Js.Opt.case
-    Dom_html.document##.activeElement
-    (fun () -> false)
-    (fun el -> Js.to_string el##.tagName = "INPUT")
+let websocket_url () =
+  let location = Dom_html.window##.location in
+  let scheme =
+    if Js.to_string location##.protocol = "https:" then "wss" else "ws"
+  in
+  Printf.sprintf "%s://%s:9001" scheme
+    (Js.to_string location##.hostname)
 
 let connect () =
-  let url_input = input_element "server-url" in
   let client_id_input = input_element "client-id" in
-  let url = Js.to_string url_input##.value in
   let client_id = Js.to_string client_id_input##.value in
-  if url = "" || client_id = "" then
-    set_status "Enter a WebSocket URL and a unique client ID."
+  if client_id = "" then
+    set_status "Enter a unique client ID."
   else (
     Option.iter Networker_browser.Browser_client.close !connection;
     keys := Input.empty;
@@ -82,7 +56,8 @@ let connect () =
     try
       connection :=
         Some
-          (Networker_browser.Browser_client.connect ~url ~client_id
+          (Networker_browser.Browser_client.connect
+             ~url:(websocket_url ()) ~client_id
              ~on_status:(fun status -> set_status (status_to_string status))
              ~on_message:(fun message ->
                try show_snapshot (Snapshot.of_string message)
@@ -105,16 +80,19 @@ let () =
   Dom_html.document##.onkeydown
   := Dom_html.handler (fun ev ->
       let k = key_of ev in
-      (if not (typing ()) then
-         match Gameloop.key_of_string k with
-         | Some _ ->
-             handle_key (Input.Key_down k);
-             Dom.preventDefault ev
-         | None ->
-             if k = " " then begin
-               send_input Input_message.Launch_assignments;
-               Dom.preventDefault ev
-             end);
+      (match Gameloop.key_of_string k with
+      | Some key ->
+          send_input (Input_message.Key_down key);
+          Dom.preventDefault ev
+      | None ->
+          if k = "Enter" then begin
+            send_input Input_message.Start_game;
+            Dom.preventDefault ev
+          end
+          else if k = " " then begin
+            send_input Input_message.Launch_assignments;
+            Dom.preventDefault ev
+          end);
       Js._true);
   Dom_html.document##.onkeyup
   := Dom_html.handler (fun ev ->
