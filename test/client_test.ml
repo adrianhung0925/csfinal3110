@@ -150,6 +150,7 @@ let server_receives id text lp =
       Gameloop.handle (Gameloop.Key_up (id, k)) lp
   | Some Input_message.Launch_assignments ->
       Gameloop.handle (Gameloop.Launch Pattern.Assignments) lp
+  | Some Input_message.Start_game -> Gameloop.start lp
   | None -> assert_failure ("the server could not decode " ^ text)
 
 (** [send id changes lp] is [lp] after the server receives, from student [id],

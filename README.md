@@ -66,40 +66,18 @@ browser code and serve the repository:
 ```sh
 dune build demo/demo.bc.js
 python3 -m http.server 8000 --bind 0.0.0.0 --directory .
-```
 
-Find the host's IP address on the local network (on macOS: `ipconfig getifaddr en0`). Then on each device:
 
-1. Open `http://<host-IP>:8000/demo/index.html`.
-2. Enter `ws://<host-IP>:9001` as the WebSocket URL (not the default `127.0.0.1`, unless you are on the host).
-3. Enter a client ID that no one else is using, and click **Connect** once.
-4. Use the arrow keys to move. Space launches the A1 assignment.
+Each device can open `http://<host-LAN-IP>:8000/demo/index.html` and choose a
+unique client ID. The browser connects to the WebSocket gateway on the same
+hostname at port `9001`. It sends key-down, key-up, and launch inputs to the
+server; the server advances the shared game loop and returns each player's
+snapshot for rendering. Input messages are one-line values such as
+`KEY_DOWN:ArrowUp` and `LAUNCH:ASSIGNMENTS`.
 
-Reconnecting with the same client ID gives you back your old square.
-
-## Troubleshooting
-
-| Problem | Fix |
-|---|---|
-| The page shows `404 File not found` | Terminal 3 was started outside the repository root. Stop it and start it again from the root. |
-| Chrome shows `ERR_ADDRESS_UNREACHABLE` | On macOS, allow the browser in System Settings → Privacy & Security → Local Network, then restart it. Safari works without this. |
-| "Connection error" on the page | The gateway (terminal 2) is not running or is blocked. On the host, allow `node` through the firewall (System Settings → Network → Firewall), and allow ports 8000 and 9001. |
-| "Connection refused" in the gateway's terminal | The game server (terminal 1) is not running, or it uses a different port than `TCP_PORT`. |
-| "Rejected: client ID is already in use" | Choose a different client ID. |
-| Everything stops moving after about 3 minutes | The semester timer has ended the round; there is no end screen yet. Restart the game server (terminal 1) for a new round. |
-
-The gateway's settings can be changed with `WS_HOST`, `WS_PORT`, `TCP_HOST` and `TCP_PORT`. Expose it only on a
-trusted network.
-
-## Project layout
-
-| Folder | Contents |
-|---|---|
-| `lib/GameEngine/` | Game rules (`State`, `Shape`), the game loop (`Gameloop`), per-player views (`Snapshot`, sent as JSON), input messages (`Input_message`) |
-| `lib/Rendering/` | Draws a snapshot on the page's canvas (`Render`) |
-| `lib/Client/` | Tracks the arrow keys a player holds (`Input`) |
-| `lib/Networker/` | TCP server and clients, and the browser WebSocket client (`Browser_client`) |
-| `bin/server.ml` | The game server program |
-| `demo/` | The browser page (`index.html`, `demo.ml`) |
-| `gateway/` | The Node.js WebSocket-to-TCP gateway (interface glue only) |
-| `test/` | Automated tests, run with `dune test` |
+The gateway forwards WebSocket text messages to the server's newline-delimited
+TCP protocol. `WS_HOST`, `WS_PORT`, `TCP_HOST`, and `TCP_PORT` can be used to
+change its bind address or server destination. The browser demo expects the
+gateway on port `9001`; if you change `WS_PORT`, update that port in
+`demo/demo.ml`. Allow ports 8000 and 9001 through the host firewall for LAN
+access. Expose the gateway only on a trusted network.
