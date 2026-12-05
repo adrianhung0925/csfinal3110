@@ -9,7 +9,7 @@
     </style>
   </head>
   <body>
-    <p>Connect to the host, then use the arrow keys to move. Space launches the A1 assignment.</p>
+    <p>Connect to the host. The first player to connect is the Professor: Enter starts the semester, and keys 1-5 launch attacks. Everyone else is a student and dodges with the arrow keys.</p>
     <label>
       WebSocket URL
       <input id="server-url" type="url" value="ws://127.0.0.1:9001" />
@@ -20,6 +20,8 @@
     </label>
     <button id="connect-button" type="button">Connect</button>
     <p id="connection-status">Not connected</p>
+    <p id="role"></p>
+    <p id="last-action"></p>
     <canvas id="game-canvas" width="800" height="600"></canvas>
     <script src="../_build/default/demo/demo.bc.js"></script>
   </body>

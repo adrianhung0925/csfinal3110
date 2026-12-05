@@ -62,3 +62,55 @@ let to_message = function
 let can_move = function
   | Some State.Enrolled -> true
   | Some State.Dropped | None -> false
+
+type role =
+  | Professor
+  | Student of State.standing
+  | Watching
+
+(** [role_of_snapshot snap] is this player's role in [snap]. *)
+let role_of_snapshot (snap : Snapshot.t) =
+  match (snap.viewer, Snapshot.me snap) with
+  | None, _ -> Professor
+  | Some _, Some s -> Student s.standing
+  | Some _, None -> Watching
+
+(** [standing_of_role r] is the standing of [r]'s square, if it has one. *)
+let standing_of_role = function
+  | Student standing -> Some standing
+  | Professor | Watching -> None
+
+type command =
+  | Start
+  | Launch of Pattern.id
+
+(** [digit_value name] is [Some n] if [name] is the single digit [n], or [None].
+*)
+let digit_value name =
+  if String.length name = 1 && name.[0] >= '0' && name.[0] <= '9' then
+    Some (Char.code name.[0] - Char.code '0')
+  else None
+
+(** [command_of_key name] is the Professor's command for browser key [name], if
+    any. *)
+let command_of_key name =
+  if name = "Enter" then Some Start
+  else
+    match digit_value name with
+    | Some n -> Option.map (fun a -> Launch a) (Pattern.of_key n)
+    | None -> None
+
+(** [professor_command r name] is the command for key [name] if [r] is the
+    Professor. *)
+let professor_command r name =
+  match r with
+  | Some Professor -> command_of_key name
+  | Some (Student _ | Watching) | None -> None
+
+(** [command_message c] is the message that sends [c], if the protocol has one.
+    When Input_message gains START and LAUNCH:n, this becomes total:
+    [Start -> Some Input_message.Start] and
+    [Launch a -> Some (Input_message.Launch a)]. *)
+let command_message = function
+  | Launch Pattern.Assignments -> Some Input_message.Launch_assignments
+  | Launch _ | Start -> None

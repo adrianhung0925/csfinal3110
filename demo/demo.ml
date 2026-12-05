@@ -8,6 +8,10 @@ let connection : Networker_browser.Browser_client.t option ref = ref None
 let keys = ref Input.empty
 let standing : State.standing option ref = ref None
 
+(* This player's role from the latest snapshot; [None] until the first one
+   arrives. Only the Professor's Enter and number keys are sent. *)
+let role : Input.role option ref = ref None
+
 let input_element id =
   Option.get (Dom_html.getElementById_coerce id Dom_html.CoerceTo.input)
 
@@ -54,11 +58,51 @@ let set_standing s =
     standing := s
   end
 
-(** [show_snapshot snap] draws [snap] and updates this player's standing. *)
+(** [set_text id s] replaces the text of the page element [id] with [s]. *)
+let set_text id s =
+  (Dom_html.getElementById id)##.textContent := Js.Opt.return (Js.string s)
+
+(** [role_text r] is the line that tells this player what they are and which
+    keys they have. *)
+let role_text = function
+  | Input.Professor ->
+      "You are the Professor: press Enter to start the semester, then 1-5 to \
+       launch attacks."
+  | Input.Student State.Enrolled ->
+      "You are a student: dodge the attacks with the arrow keys."
+  | Input.Student State.Dropped -> "You were dropped: you are now spectating."
+  | Input.Watching -> "You are watching this round."
+
+(** [set_role r] records this player's role from a snapshot and, when it
+    changes, updates the role line and the arrow-key controls. *)
+let set_role r =
+  if Some r <> !role then begin
+    role := Some r;
+    set_text "role" (role_text r)
+  end;
+  set_standing (Input.standing_of_role r)
+
+(** [show_snapshot snap] draws [snap] and updates this player's role. *)
 let show_snapshot snap =
   Rendering.Render.render snap;
-  set_standing
-    (Option.map (fun (s : State.student) -> s.standing) (Snapshot.me snap))
+  set_role (Input.role_of_snapshot snap)
+
+(** [command_text c] describes command [c] for the page, e.g. ["Recursion"]. *)
+let command_text = function
+  | Input.Start -> "Start the semester"
+  | Input.Launch a -> Pattern.name a
+
+(** [send_command c] sends the Professor's command [c] to the server, or says on
+    the page that the server cannot receive it yet. Whether an attack is allowed
+    (energy, cooldown) is still up to the server. *)
+let send_command c =
+  match Input.command_message c with
+  | Some m ->
+      send_input m;
+      set_text "last-action" ("Sent: " ^ command_text c)
+  | None ->
+      set_text "last-action"
+        (command_text c ^ ": the server cannot receive this yet.")
 
 (** [typing ()] is whether a text box has the keyboard, so keys are left to it
     instead of moving the square. *)
@@ -79,6 +123,9 @@ let connect () =
     Option.iter Networker_browser.Browser_client.close !connection;
     keys := Input.empty;
     standing := None;
+    role := None;
+    set_text "role" "";
+    set_text "last-action" "";
     try
       connection :=
         Some
@@ -101,20 +148,24 @@ let () =
   connect_button##.onclick :=
     Dom_html.handler (fun _ ->
         connect ();
+        (* Give the keyboard back to the game, so Enter starts the semester
+           instead of pressing Connect again. *)
+        connect_button##blur;
         Js._false);
   Dom_html.document##.onkeydown
   := Dom_html.handler (fun ev ->
       let k = key_of ev in
       (if not (typing ()) then
-         match Gameloop.key_of_string k with
-         | Some _ ->
+         match (Gameloop.key_of_string k, Input.professor_command !role k) with
+         | Some _, _ ->
              handle_key (Input.Key_down k);
              Dom.preventDefault ev
-         | None ->
-             if k = " " then begin
-               send_input Input_message.Launch_assignments;
-               Dom.preventDefault ev
-             end);
+         (* Only the Professor has Enter and the number keys; a held key's
+            repeats are ignored, so holding 3 sends one launch. *)
+         | None, Some c ->
+             if not (Js.to_bool ev##.repeat) then send_command c;
+             Dom.preventDefault ev
+         | None, None -> ());
       Js._true);
   Dom_html.document##.onkeyup
   := Dom_html.handler (fun ev ->

@@ -238,6 +238,142 @@ let end_to_end_tests =
       assert_equal ~printer:pos_printer (300., 208.) (pos 2 lp) );
   ]
 
+(* The Professor's keys: who has them, what each key means, what can be sent
+   today, and what a launch does once it reaches Gameloop. Expected values come
+   from input.mli, pattern.mli (key 1 is Assignments ... 5 is Prelim) and
+   scheduler.mli (an accepted launch sets the cooldown to Pattern.cooldown a;
+   the same tick then counts it down by one; a launch in the lobby is
+   refused). *)
+
+let command_printer = function
+  | None -> "None"
+  | Some Input.Start -> "Some Start"
+  | Some (Input.Launch a) -> "Some (Launch " ^ Pattern.name a ^ ")"
+
+let role_printer = function
+  | Input.Professor -> "Professor"
+  | Input.Student State.Enrolled -> "Student Enrolled"
+  | Input.Student State.Dropped -> "Student Dropped"
+  | Input.Watching -> "Watching"
+
+(** [lobby ()] is a round in the lobby with students 1 ("lucy") and 2 ("armen");
+    the Professor has not started it. *)
+let lobby () =
+  Gameloop.create State.default_config
+  |> Gameloop.join 1 ~name:"lucy"
+  |> Gameloop.join 2 ~name:"armen"
+
+(** [snapshot_for viewer lp] is the snapshot [lp] sends to [viewer]. *)
+let snapshot_for viewer lp =
+  match List.assoc_opt viewer (Gameloop.snapshots lp) with
+  | Some snap -> snap
+  | None -> assert_failure "no snapshot for this viewer"
+
+(** [cooldown_left key lp] is the cooldown the Professor's snapshot shows for
+    the attack on number key [key]. *)
+let cooldown_left key lp =
+  match List.assoc_opt key (snapshot_for None lp).Snapshot.cooldowns with
+  | Some n -> n
+  | None -> assert_failure (Printf.sprintf "no cooldown for key %d" key)
+
+(** [professor_presses name lp] is [lp] after the Professor's page handles key
+    [name] and the server receives whatever it sends, as bin/server.ml decodes
+    it. Keys that send nothing leave [lp] unchanged. *)
+let professor_presses name lp =
+  match Input.professor_command (Some Input.Professor) name with
+  | None -> lp
+  | Some c -> (
+      match Input.command_message c with
+      | None -> lp
+      | Some m -> server_receives 0 (Input_message.to_string m) lp)
+
+let professor_tests =
+  let open Input in
+  [
+    ( "Enter starts the semester" >:: fun _ ->
+      assert_equal ~printer:command_printer (Some Start)
+        (command_of_key "Enter") );
+    ( "keys 1 to 5 launch the attack with that number" >:: fun _ ->
+      List.iter
+        (fun a ->
+          assert_equal ~printer:command_printer (Some (Launch a))
+            (command_of_key (string_of_int (Pattern.key a))))
+        Pattern.all;
+      assert_equal ~printer:command_printer (Some (Launch Pattern.Recursion))
+        (command_of_key "3") );
+    ( "other keys are not commands" >:: fun _ ->
+      List.iter
+        (fun k ->
+          assert_equal ~printer:command_printer ~msg:k None (command_of_key k))
+        [ "0"; "6"; "9"; "12"; " "; "a"; "enter"; "ArrowUp"; "" ] );
+    ( "only the Professor has these keys" >:: fun _ ->
+      assert_equal ~printer:command_printer (Some (Launch Pattern.Prelim))
+        (professor_command (Some Professor) "5");
+      List.iter
+        (fun r ->
+          assert_equal ~printer:command_printer None (professor_command r "5");
+          assert_equal ~printer:command_printer None
+            (professor_command r "Enter"))
+        [
+          Some (Student State.Enrolled);
+          Some (Student State.Dropped);
+          Some Watching;
+          None;
+        ] );
+    ( "what can be sent before START and LAUNCH:n exist" >:: fun _ ->
+      assert_equal (Some Input_message.Launch_assignments)
+        (command_message (Launch Pattern.Assignments));
+      assert_equal None (command_message Start);
+      assert_equal None (command_message (Launch Pattern.Recursion)) );
+    ( "the Professor's snapshot has no viewer" >:: fun _ ->
+      assert_equal ~printer:role_printer Professor
+        (role_of_snapshot (snapshot_for None (lobby ()))) );
+    ( "a student's snapshot gives their standing" >:: fun _ ->
+      assert_equal ~printer:role_printer (Student State.Enrolled)
+        (role_of_snapshot (snapshot_for (Some 1) (lobby ()))) );
+    ( "a dropped student is still a student" >:: fun _ ->
+      let snap = snapshot_for (Some 1) (lobby ()) in
+      let dropped =
+        {
+          snap with
+          Snapshot.students =
+            List.map
+              (fun (s : State.student) ->
+                if s.id = 1 then { s with standing = State.Dropped } else s)
+              snap.students;
+        }
+      in
+      assert_equal ~printer:role_printer (Student State.Dropped)
+        (role_of_snapshot dropped) );
+    ( "a viewer who is not in the round is watching" >:: fun _ ->
+      let snap =
+        Snapshot.of_state ~viewer:(Some 99) (Gameloop.state (lobby ()))
+      in
+      assert_equal ~printer:role_printer Watching (role_of_snapshot snap) );
+    ( "only an enrolled student's role gives arrow keys" >:: fun _ ->
+      assert_bool "enrolled"
+        (can_move (standing_of_role (Student State.Enrolled)));
+      List.iter
+        (fun r -> assert_bool "no arrows" (not (can_move (standing_of_role r))))
+        [ Professor; Student State.Dropped; Watching ] );
+    ( "pressing 1 in a running round launches Assignments" >:: fun _ ->
+      let lp = lobby () |> Gameloop.start |> professor_presses "1" |> ticks 1 in
+      assert_equal ~printer:string_of_int
+        (Pattern.cooldown Pattern.Assignments - 1)
+        (cooldown_left 1 lp) );
+    ( "pressing 1 in the lobby launches nothing" >:: fun _ ->
+      let lp = lobby () |> professor_presses "1" |> ticks 1 in
+      assert_equal ~printer:string_of_int 0 (cooldown_left 1 lp) );
+    ( "a student pressing 1 launches nothing" >:: fun _ ->
+      let lp = lobby () |> Gameloop.start in
+      let after =
+        match Input.professor_command (Some (Student State.Enrolled)) "1" with
+        | Some _ -> assert_failure "a student got a Professor command"
+        | None -> ticks 1 lp
+      in
+      assert_equal ~printer:string_of_int 0 (cooldown_left 1 after) );
+  ]
+
 let () =
   run_test_tt_main
     ("client"
@@ -245,4 +381,5 @@ let () =
            "input" >::: input_tests;
            "message" >::: message_tests;
            "end_to_end" >::: end_to_end_tests;
+           "professor" >::: professor_tests;
          ])

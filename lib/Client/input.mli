@@ -71,3 +71,58 @@ val can_move : State.standing option -> bool
     [true] only for [Some Enrolled]. [None] means the player is not a student in
     the round yet. A [Dropped] student is a spectator, so the client ignores
     their arrow keys. *)
+
+(** {1 Who this player is} *)
+
+(** This player's part in the round, read from the latest snapshot.
+    - [Professor]: the snapshot has no viewer ([viewer = None]). The Professor
+      has no square; they start the semester and launch attacks.
+    - [Student standing]: the snapshot's viewer is a student in the round, with
+      that [standing].
+    - [Watching]: the snapshot is for a viewer who is not a student in the
+      round, for example someone who connected after it finished. They can only
+      watch. *)
+type role =
+  | Professor
+  | Student of State.standing
+  | Watching
+
+val role_of_snapshot : Snapshot.t -> role
+(** [role_of_snapshot snap] is this player's role in [snap]: [Professor] if
+    [snap.viewer] is [None], [Student s.standing] if [Snapshot.me snap] is
+    [Some s], and [Watching] otherwise. *)
+
+val standing_of_role : role -> State.standing option
+(** [standing_of_role r] is [Some standing] for [Student standing], and [None]
+    for [Professor] and [Watching], who have no square. So
+    [can_move (standing_of_role r)] is true only for an enrolled student. *)
+
+(** {1 The Professor's keys} *)
+
+(** A Professor's command.
+    - [Start]: begin the semester. The round waits in the lobby until then.
+    - [Launch a]: launch attack [a]. The server's scheduler still decides
+      whether it is allowed (energy, cooldown, round started). *)
+type command =
+  | Start
+  | Launch of Pattern.id
+
+val command_of_key : string -> command option
+(** [command_of_key name] is the Professor's command for the browser key [name]
+    (a [KeyboardEvent.key] value): [Some Start] for ["Enter"], and
+    [Some (Launch a)] for the digit whose number is [Pattern.key a], from ["1"]
+    for [Assignments] to ["5"] for [Prelim]. For example, ["3"] gives
+    [Some (Launch Recursion)]. Every other key gives [None], including ["0"],
+    ["6"] to ["9"], arrow keys, and the space bar. *)
+
+val professor_command : role option -> string -> command option
+(** [professor_command r name] is [command_of_key name] if [r] is
+    [Some Professor], and [None] otherwise: a student, someone watching, or a
+    player who has not received a snapshot yet has no Professor keys. *)
+
+val command_message : command -> Input_message.t option
+(** [command_message c] is the message that sends [c] to the server, or [None]
+    if the server's protocol has no message for [c] yet. Until [Input_message]
+    has [START] and [LAUNCH:1] to [LAUNCH:5] (Anthony), only
+    [Launch Assignments] can be sent, as [Input_message.Launch_assignments];
+    [Start] and the other attacks give [None]. *)
