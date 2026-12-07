@@ -26,7 +26,7 @@ type reject =
   | On_cooldown of int
   | Not_enough_energy
 
-let default_config = { max_energy = 100.; refill_per_tick = 0.133 }
+let default_config = { max_energy = 100.; refill_per_tick = 0.267 }
 
 let init c =
   if c.max_energy <= 0. then invalid_arg "Scheduler.init: max_energy <= 0"

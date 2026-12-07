@@ -79,8 +79,8 @@ let tests =
            ignore (launch Pattern.Assignments (ticks 29 s)) );
          ( "energy refills and stops at the maximum" >:: fun _ ->
            let s = launch Pattern.Assignments (full ()) in
-           (* 100 - 15 + 0.133 = 85.133 *)
-           energy_is 85.133 (ticks 1 s);
+           (* 100 - 15 + 0.267 = 85.267 *)
+           energy_is 85.267 (ticks 1 s);
            energy_is 100. (ticks 1 (full ())) );
          ( "refilling lands exactly on the cost" >:: fun _ ->
            (* With a refill of 0.4: 20 + 25 * 0.4 = 30, exactly Recursion's cost.
