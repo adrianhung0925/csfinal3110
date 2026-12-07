@@ -73,13 +73,10 @@ let run_game_server port =
               Gameloop.handle (Gameloop.Key_up (id, key)) !game_state
         | Some Professor, Some Input_message.Start_game ->
             game_state := Gameloop.start !game_state
-        | Some Professor, Some Input_message.Launch_assignments ->
-            game_state :=
-              Gameloop.handle
-                (Gameloop.Launch Pattern.Assignments)
-                !game_state
+        | Some Professor, Some (Input_message.Launch a) ->
+            game_state := Gameloop.handle (Gameloop.Launch a) !game_state
         | ( Some (Student _),
-            Some (Input_message.Start_game | Input_message.Launch_assignments) )
+            Some (Input_message.Start_game | Input_message.Launch _) )
         | ( Some Professor,
             Some (Input_message.Key_down _ | Input_message.Key_up _) ) ->
             Printf.eprintf "Ignoring input not allowed for client %s\n%!"

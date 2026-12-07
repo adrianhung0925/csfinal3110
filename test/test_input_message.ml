@@ -12,8 +12,8 @@ let test_round_trip _ =
       Input_message.Key_up Gameloop.Left;
       Input_message.Key_up Gameloop.Right;
       Input_message.Start_game;
-      Input_message.Launch_assignments;
     ]
+    @ List.map (fun a -> Input_message.Launch a) Pattern.all
   in
   List.iter
     (fun input ->
@@ -24,7 +24,7 @@ let test_round_trip _ =
 let test_reject_invalid_messages _ =
   List.iter
     (fun message -> assert_equal None (Input_message.of_string message))
-    [ ""; "KEY_DOWN:ArrowForward"; "LAUNCH:UNKNOWN"; "KEY_UP:ArrowLeft:extra" ]
+    [ ""; "KEY_DOWN:ArrowForward"; "LAUNCH:UNKNOWN"; "LAUNCH:9"; "LAUNCH:0"; "KEY_UP:ArrowLeft:extra" ]
 
 let tests =
   "input_message"

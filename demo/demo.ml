@@ -121,9 +121,15 @@ let () =
               Dom.preventDefault ev
             end
             else if k = " " then begin
-              send_input Input_message.Launch_assignments;
+              send_input (Input_message.Launch Pattern.Assignments);
               Dom.preventDefault ev
             end
+            else
+              match Option.bind (int_of_string_opt k) Pattern.of_key with
+              | Some a ->
+                  send_input (Input_message.Launch a);
+                  Dom.preventDefault ev
+              | None -> ()
       end;
       Js._true);
   Dom_html.document##.onkeyup
