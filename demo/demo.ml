@@ -98,6 +98,23 @@ let connect () =
 
 let key_of ev = Js.Optdef.case ev##.key (fun () -> "") Js.to_string
 
+let launch_of_key ev =
+  let from_key = Option.bind (int_of_string_opt (key_of ev)) Pattern.of_key in
+  match from_key with
+  | Some _ -> from_key
+  | None ->
+      let code = Js.Optdef.case ev##.code (fun () -> "") Js.to_string in
+      let key =
+        match code with
+        | "Digit1" | "Numpad1" -> 1
+        | "Digit2" | "Numpad2" -> 2
+        | "Digit3" | "Numpad3" -> 3
+        | "Digit4" | "Numpad4" -> 4
+        | "Digit5" | "Numpad5" -> 5
+        | _ -> 0
+      in
+      Pattern.of_key key
+
 let () =
   let connect_button =
     Option.get
@@ -125,7 +142,7 @@ let () =
               Dom.preventDefault ev
             end
             else
-              match Option.bind (int_of_string_opt k) Pattern.of_key with
+              match launch_of_key ev with
               | Some a ->
                   send_input (Input_message.Launch a);
                   Dom.preventDefault ev

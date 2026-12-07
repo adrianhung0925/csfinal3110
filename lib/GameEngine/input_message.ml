@@ -18,6 +18,18 @@ let to_string = function
   | Start_game -> "START:GAME"
   | Launch a -> "LAUNCH:" ^ string_of_int (Pattern.key a)
 
+let launch_of_string value =
+  match int_of_string_opt value with
+  | Some n -> Option.map (fun a -> Launch a) (Pattern.of_key n)
+  | None -> (
+      match value with
+      | "ASSIGNMENTS" -> Some (Launch Pattern.Assignments)
+      | "CONCURRENCY" -> Some (Launch Pattern.Concurrency)
+      | "RECURSION" -> Some (Launch Pattern.Recursion)
+      | "PATTERN_MATCHING" -> Some (Launch Pattern.Pattern_matching)
+      | "PRELIM" -> Some (Launch Pattern.Prelim)
+      | _ -> None)
+
 let of_string message =
   match String.split_on_char ':' message with
   | [ "KEY_DOWN"; key_name ] ->
@@ -25,8 +37,5 @@ let of_string message =
   | [ "KEY_UP"; key_name ] ->
       Option.map (fun key -> Key_up key) (Gameloop.key_of_string key_name)
   | [ "START"; "GAME" ] -> Some Start_game
-  | [ "LAUNCH"; n ] -> (
-      match int_of_string_opt n with
-      | Some n -> Option.map (fun a -> Launch a) (Pattern.of_key n)
-      | None -> None)
+  | [ "LAUNCH"; value ] -> launch_of_string value
   | _ -> None

@@ -26,9 +26,23 @@ let test_reject_invalid_messages _ =
     (fun message -> assert_equal None (Input_message.of_string message))
     [ ""; "KEY_DOWN:ArrowForward"; "LAUNCH:UNKNOWN"; "LAUNCH:9"; "LAUNCH:0"; "KEY_UP:ArrowLeft:extra" ]
 
+let test_named_launches _ =
+  List.iter
+    (fun (name, attack) ->
+      assert_equal (Some (Input_message.Launch attack))
+        (Input_message.of_string ("LAUNCH:" ^ name)))
+    [
+      ("ASSIGNMENTS", Pattern.Assignments);
+      ("CONCURRENCY", Pattern.Concurrency);
+      ("RECURSION", Pattern.Recursion);
+      ("PATTERN_MATCHING", Pattern.Pattern_matching);
+      ("PRELIM", Pattern.Prelim);
+    ]
+
 let tests =
   "input_message"
   >::: [
          "round_trip" >:: test_round_trip;
          "reject_invalid_messages" >:: test_reject_invalid_messages;
+         "named_launches" >:: test_named_launches;
        ]

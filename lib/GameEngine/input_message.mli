@@ -6,7 +6,8 @@ type t =
   | Start_game
   | Launch of Pattern.id
       (** The Professor launches an attack, sent as ["LAUNCH:<n>"] where [n] is
-          [Pattern.key] of the attack. *)
+          [Pattern.key] of the attack, or as ["LAUNCH:<NAME>"] using the
+          uppercase attack name (for example ["ASSIGNMENTS"]). *)
 
 val to_string : t -> string
 (** [to_string input] encodes an input as one line for the network connection. *)
