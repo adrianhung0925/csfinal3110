@@ -233,6 +233,34 @@ let json_tests =
       assert_bool s (String.starts_with ~prefix:"{\"viewer\":1," s);
       assert_bool s (contains s "\"arena_w\":600.0");
       assert_bool s (contains s "\"phase\":[\"Lobby\"]") );
+    ( "to_string_for gives the same text as to_string for every viewer"
+    >:: fun _ ->
+      (* Professor, a student, a dropped student, and a two-digit id that is
+         not in the round. *)
+      let snap = Snapshot.of_state ~viewer:None (after_drop ()) in
+      let sh = Snapshot.share snap in
+      List.iter
+        (fun viewer ->
+          assert_equal
+            (Snapshot.to_string { snap with viewer })
+            (Snapshot.to_string_for viewer sh)
+            ~printer:Fun.id)
+        [ None; Some 1; Some 3; Some 42 ] );
+    ( "share ignores the viewer it is given" >:: fun _ ->
+      let snap = Snapshot.of_state ~viewer:(Some 2) (finished ()) in
+      assert_equal
+        (Snapshot.to_string snap)
+        (Snapshot.to_string_for (Some 2) (Snapshot.share snap))
+        ~printer:Fun.id );
+    ( "to_string_for reads back with the new viewer" >:: fun _ ->
+      let snap = Snapshot.of_state ~viewer:None (finished ()) in
+      let back =
+        Snapshot.of_string (Snapshot.to_string_for (Some 1) (Snapshot.share snap))
+      in
+      assert_equal { snap with viewer = Some 1 } back;
+      assert_equal (Some 1)
+        (Option.map (fun (s : State.student) -> s.id) (Snapshot.me back))
+        ~printer:pp_viewer );
     ( "of_string rejects text that is not JSON" >:: fun _ ->
       assert_failure_raised (fun () -> Snapshot.of_string "not json");
       assert_failure_raised (fun () -> Snapshot.of_string "") );

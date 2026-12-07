@@ -66,6 +66,24 @@ val to_string : t -> string
     other. For example, a lobby snapshot starts like
     [{"viewer":1,"config":{"arena_w":600.0,...},"phase":["Lobby"],...}]. *)
 
+(** {1 Sending one round to many players}
+
+    Every player's snapshot of a tick is the same except for [viewer], so the
+    server writes the shared part as JSON once per tick and only adds each
+    player's [viewer]. With [n] players this is [n] small additions instead of
+    [n] full snapshots of [n] students each. *)
+
+type shared
+(** The JSON of a snapshot without its [viewer], written once per tick. *)
+
+val share : t -> shared
+(** [share snap] is the JSON of every field of [snap] except [viewer]. *)
+
+val to_string_for : State.student_id option -> shared -> string
+(** [to_string_for viewer sh] is [to_string { snap with viewer }], where
+    [sh = share snap]. For example, [to_string_for (Some 1) (share snap)] is the
+    same string as [to_string { snap with viewer = Some 1 }]. *)
+
 val of_string : string -> t
 (** [of_string str] is the snapshot that [to_string] turned into [str], so
     [of_string (to_string snap) = snap] for every [snap]. Raises [Failure] if
