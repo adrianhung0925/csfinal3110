@@ -121,7 +121,7 @@ let tests =
            assert_bool "prelim has bullets" (bullets <> []);
            List.iter
              (fun (b : State.bullet) ->
-               assert_equal 0.25 b.damage ~printer:string_of_float)
+               assert_equal 0.2 b.damage ~printer:string_of_float)
              bullets );
        ]
        @ per_attack "same seed, same bullets" (fun a ->
