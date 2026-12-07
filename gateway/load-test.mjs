@@ -1,10 +1,15 @@
 import { WebSocket } from "ws";
+import { chooseKeys } from "./bot-ai.mjs";
 
 const url = process.env.WS_URL ?? "ws://127.0.0.1:9001";
 const count = Number(process.env.CLIENTS ?? 200);
 const seconds = Number(process.env.SECONDS ?? 600);
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const random = (min, max) => min + Math.random() * (max - min);
+// DODGE=0 brings back the old bots that press random keys.
+const dodge = (process.env.DODGE ?? "1") !== "0";
+// A dodging bot plans on every DECIDE_EVERY-th snapshot (3 = 10 times a second).
+const decideEvery = Number(process.env.DECIDE_EVERY ?? 3);
 
 const stats = { snapshots: 0, bytes: 0, errors: 0, closed: 0 };
 const sockets = [];
@@ -51,6 +56,44 @@ function connect(id) {
   });
 }
 
+// [dodgeBullets(ws, offset)] makes the bot on [ws] read its snapshots and hold
+// the keys that bot-ai.mjs chooses, sending only the keys that change.
+// [offset] spreads the bots' planning over different snapshots.
+function dodgeBullets(ws, offset) {
+  const keyNames = {
+    up: "ArrowUp",
+    down: "ArrowDown",
+    left: "ArrowLeft",
+    right: "ArrowRight",
+  };
+  const held = { up: false, down: false, left: false, right: false };
+  let seen = offset;
+
+  ws.on("message", (data) => {
+    const text = data.toString();
+    if (!text.startsWith("{")) return; // not a snapshot
+    seen++;
+    if (seen % decideEvery !== 0 || stopping) return;
+
+    let wanted;
+    try {
+      wanted = chooseKeys(JSON.parse(text));
+    } catch (error) {
+      stats.errors++;
+      return;
+    }
+    // Not playing (dropped, or not a student): let go of every key.
+    if (wanted === null) wanted = { up: false, down: false, left: false, right: false };
+
+    for (const key of Object.keys(keyNames)) {
+      if (wanted[key] !== held[key] && ws.readyState === WebSocket.OPEN) {
+        ws.send(`${wanted[key] ? "KEY_DOWN" : "KEY_UP"}:${keyNames[key]}`);
+        held[key] = wanted[key];
+      }
+    }
+  });
+}
+
 function simulateMovement(ws) {
   const directions = ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"];
 
@@ -82,16 +125,38 @@ try {
     await wait(50);
   }
 
-  for (const student of sockets.slice(1)) simulateMovement(student);
+  sockets.slice(1).forEach((student, i) => {
+    if (dodge) dodgeBullets(student, i % decideEvery);
+    else simulateMovement(student);
+  });
+
+  // The professor sees every student, so its latest snapshot gives the report
+  // below how the bots are doing.
+  let professorView = null;
+  professor.on("message", (data) => {
+    const text = data.toString();
+    if (text.startsWith("{")) professorView = text;
+  });
 
   // Start only after all clients are registered.
-  professor.send("START_GAME");
+  professor.send("START:GAME");
 
+  // The professor tries each attack in turn; ones on cooldown or without enough
+  // energy are refused by the server.
+  const attacks = [
+    "ASSIGNMENTS",
+    "CONCURRENCY",
+    "RECURSION",
+    "PATTERN_MATCHING",
+    "PRELIM",
+  ];
+  let nextAttack = 0;
   const attackTimer = setInterval(() => {
     if (professor.readyState === WebSocket.OPEN) {
-      professor.send("LAUNCH:ASSIGNMENTS");
+      professor.send(`LAUNCH:${attacks[nextAttack]}`);
+      nextAttack = (nextAttack + 1) % attacks.length;
     }
-  }, 12_000);
+  }, 3_000);
 
   let previous = { time: Date.now(), snapshots: 0, bytes: 0 };
   const reportTimer = setInterval(() => {
@@ -100,9 +165,19 @@ try {
     const snapshotsPerSecond = (stats.snapshots - previous.snapshots) / elapsed;
     const mibPerSecond = (stats.bytes - previous.bytes) / elapsed / (1024 * 1024);
 
+    let game = "";
+    if (professorView !== null) {
+      const view = JSON.parse(professorView);
+      const gpas = view.students.map((s) => s.gpa);
+      const average = gpas.reduce((a, b) => a + b, 0) / Math.max(1, gpas.length);
+      game =
+        ` | ${view.phase[0]} | enrolled ${view.enrolled}/${gpas.length}` +
+        ` | average GPA ${average.toFixed(2)} | energy ${view.energy.toFixed(0)}`;
+    }
     console.log(
       `${sockets.length} clients | ${snapshotsPerSecond.toFixed(0)} snapshots/s | ` +
-      `${mibPerSecond.toFixed(2)} MiB/s | errors=${stats.errors} closed=${stats.closed}`,
+        `${mibPerSecond.toFixed(2)} MiB/s | errors=${stats.errors} closed=${stats.closed}` +
+        game,
     );
 
     previous = { time: now, snapshots: stats.snapshots, bytes: stats.bytes };
