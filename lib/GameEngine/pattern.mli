@@ -35,7 +35,7 @@ val name : id -> string
 
 val cost : id -> float
 (** [cost a] is the energy [a] burns when launched. Positive. Proposed:
-    Assignments 15, Concurrency 25, Recursion 30, Pattern matching 35, Prelim
+    Assignments 15, Concurrency 25, Recursion 30, Pattern matching 50, Prelim
     80. *)
 
 val cooldown : id -> int

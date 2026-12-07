@@ -98,8 +98,8 @@ let tests =
            in
            assert_equal [ 1; 2; 4; 8 ] sizes );
          ( "pattern matching: every bar leaves exactly one gap" >:: fun _ ->
-           (* The pieces of a bar cover the arena width minus one gap of 3 * 16
-              = 48 units. *)
+           (* The pieces of a bar cover the arena width minus one gap of 5 * 16
+              = 80 units: 600 - 80 = 520. *)
            List.iter
              (fun bar ->
                if bar <> [] then begin
@@ -111,7 +111,7 @@ let tests =
                        | _ -> assert_failure "bars are rectangles")
                      0. bar
                  in
-                 assert_equal ~cmp:(cmp_float ~epsilon:1e-9) 552. width
+                 assert_equal ~cmp:(cmp_float ~epsilon:1e-9) 520. width
                    ~printer:string_of_float;
                  assert_bool "one or two pieces" (List.length bar <= 2)
                end)

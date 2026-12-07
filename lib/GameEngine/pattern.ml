@@ -52,7 +52,7 @@ let info a =
       {
         key = 4;
         name = "Pattern matching";
-        cost = 35.;
+        cost = 50.;
         cooldown = 60;
         duration = 180;
         damage = 0.3;
@@ -107,7 +107,7 @@ let rec_spread = 1.5
    gap of [pm_gap_students] student widths. *)
 let pm_every = 45
 let pm_bar_h = 12.
-let pm_gap_students = 3.
+let pm_gap_students = 5.
 let pm_speed = 2.5
 
 (* Prelim: the other attacks, each started at its own tick. *)
