@@ -71,9 +71,9 @@ let draw_arena (config : State.config) =
 let blink_ticks = 4
 let blink_alpha = 0.25
 
-(* A student sees everyone else half transparent, so their own square stands
-   out. The Professor, who has no square, sees everyone solid. *)
-let others_alpha = 0.5
+(* A student sees everyone else at 10% opacity, so their own square stands out.
+   The Professor, who has no square, sees everyone solid. *)
+let others_alpha = 0.1
 
 (** [dimmed s] is whether [s]'s square is in the dim half of a blink: [s.invuln]
     counts down from 30 after a hit, so a hit starts dimmed (30 / 4 = 7, odd). *)
@@ -89,7 +89,7 @@ let health_color start_gpa gpa =
 
 (**Draws player if alive, provided with the round's config, the viewer's id and
    the state of the student. Other students are coloured by their GPA and, for a
-   student viewer, half transparent; every square blinks while the student is
+   student viewer, drawn at 10% opacity; every square blinks while the student is
    invulnerable.*)
 let draw_player (config : State.config) (viewer : State.student_id option)
     (s : State.student) =
