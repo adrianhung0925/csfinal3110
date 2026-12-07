@@ -148,8 +148,7 @@ let server_receives id text lp =
       Gameloop.handle (Gameloop.Key_down (id, k)) lp
   | Some (Input_message.Key_up k) ->
       Gameloop.handle (Gameloop.Key_up (id, k)) lp
-  | Some Input_message.Launch_assignments ->
-      Gameloop.handle (Gameloop.Launch Pattern.Assignments) lp
+  | Some (Input_message.Launch a) -> Gameloop.handle (Gameloop.Launch a) lp
   | Some Input_message.Start_game -> Gameloop.start lp
   | None -> assert_failure ("the server could not decode " ^ text)
 

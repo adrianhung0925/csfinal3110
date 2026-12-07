@@ -4,7 +4,9 @@ type t =
   | Key_down of Gameloop.key
   | Key_up of Gameloop.key
   | Start_game
-  | Launch_assignments
+  | Launch of Pattern.id
+      (** The Professor launches an attack, sent as ["LAUNCH:<n>"] where [n] is
+          [Pattern.key] of the attack. *)
 
 val to_string : t -> string
 (** [to_string input] encodes an input as one line for the network connection. *)
