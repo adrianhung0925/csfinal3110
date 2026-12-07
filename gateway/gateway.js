@@ -21,6 +21,8 @@ const websocketPort = readPort("WS_PORT", 9001);
 const tcpHost = process.env.TCP_HOST ?? "127.0.0.1";
 const tcpPort = readPort("TCP_PORT");
 const maxPayload = 1024 * 1024;
+// Snapshots waiting to go out to one browser; beyond this, new ones are skipped.
+const maxBufferedBytes = 256 * 1024;
 const websocketServer = new WebSocketServer({
   host: websocketHost,
   port: websocketPort,
@@ -49,7 +51,14 @@ websocketServer.on("connection", (websocket) => {
   };
 
   const sendTcpLine = (line) => {
-    if (websocket.readyState === WebSocket.OPEN) {
+    // A snapshot (a JSON line) is out of date 1/30 s later, when the next one
+    // arrives. If this browser's network cannot keep up, skip snapshots instead
+    // of queueing them in memory without limit. Other lines are always sent.
+    const isSnapshot = line.startsWith("{");
+    if (
+      websocket.readyState === WebSocket.OPEN &&
+      (!isSnapshot || websocket.bufferedAmount < maxBufferedBytes)
+    ) {
       websocket.send(line);
     }
     if (line.startsWith("ID_REJECTED:")) {

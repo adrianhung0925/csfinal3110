@@ -2,6 +2,16 @@ let send_message oc msg =
   output_string oc (msg ^ "\n");
   flush oc
 
+(* [try_send oc msg] sends [msg] and is whether it worked. Sending fails with
+   [Sys_error] when the client's connection was reset (for example its Wi-Fi
+   dropped); that client's own thread then sees the reset and removes it, so
+   here the failure is only reported, never raised into the game loop. *)
+let try_send oc msg =
+  try
+    send_message oc msg;
+    true
+  with Sys_error _ -> false
+
 let clients = ref []
 let clients_mutex = Mutex.create ()
 
@@ -42,14 +52,12 @@ let send_to_client client_id message =
 let send_to_client_if_connected client_id message =
   with_clients_lock (fun () ->
       match List.assoc_opt client_id !clients with
-      | Some oc ->
-          send_message oc message;
-          true
+      | Some oc -> try_send oc message
       | None -> false)
 
 let broadcast message =
   with_clients_lock (fun () ->
-      List.iter (fun (_, oc) -> send_message oc message) !clients)
+      List.iter (fun (_, oc) -> ignore (try_send oc message)) !clients)
 
 let register_client client_id oc =
   with_clients_lock (fun () ->
@@ -70,6 +78,12 @@ let remove_client client_id =
   if was_connected then enqueue_event (Client_disconnected client_id)
 
 let start_server_internal port run_in_background =
+  (* Writing to a connection the client has reset sends the process SIGPIPE,
+     which by default kills the whole server silently (exit code 141). Ignoring
+     it makes that write raise [Sys_error] instead, which [try_send] handles.
+     Windows has no SIGPIPE, hence the [try]. *)
+  (try Sys.set_signal Sys.sigpipe Sys.Signal_ignore
+   with Invalid_argument _ -> ());
   with_clients_lock (fun () -> clients := []);
   clear_events ();
   let addr = Unix.ADDR_INET (Unix.inet_addr_any, port) in
