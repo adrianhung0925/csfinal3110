@@ -42,6 +42,22 @@ let me snap =
 
 let to_string snap = Yojson.Safe.to_string (to_yojson snap)
 
+(* The JSON of a snapshot is ["{\"viewer\":" ^ viewer ^ "," ^ rest], because
+   [viewer] is the first field of [t]. [shared] is [rest]. *)
+type shared = string
+
+let viewer_json = function
+  | None -> "null"
+  | Some id -> string_of_int id
+
+let share snap =
+  let full = to_string { snap with viewer = None } in
+  let prefix = "{\"viewer\":null," in
+  let n = String.length prefix in
+  String.sub full n (String.length full - n)
+
+let to_string_for viewer sh = "{\"viewer\":" ^ viewer_json viewer ^ "," ^ sh
+
 let of_string str =
   match of_yojson (Yojson.Safe.from_string str) with
   | Ok snap -> snap

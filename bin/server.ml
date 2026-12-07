@@ -91,33 +91,40 @@ let run_game_server port =
   (*Main game and connection loop. TODO: these should be separated so messaging
     clients can't block the main game update. *)
   while true do
+    let tick_start = Unix.gettimeofday () in
     List.iter handle_event (Networker.Server.take_events ());
     (*in the future game_state updates should be moved to gameloop so that
       game_loop calls tick. This is because the server thread should be
       asynchronous with game logic. *)
     game_state := Gameloop.tick !game_state;
 
-    (*TODO: restructure clients getting their own snapshots*)
-    let snapshots = Gameloop.snapshots !game_state in
+    (*Every client sees the same round; only the viewer differs. So the round is
+      written as JSON once per tick, and each client's viewer is added to it,
+      instead of writing a whole snapshot for every client.*)
+    let shared =
+      Snapshot.share
+        (Snapshot.of_state
+           ~sched:(Gameloop.scheduler !game_state)
+           ~viewer:None
+           (Gameloop.state !game_state))
+    in
     Hashtbl.iter
       (fun client_id () ->
-        let snapshot =
+        let viewer =
           match Hashtbl.find_opt client_roles client_id with
-          | Some Professor -> List.assoc_opt None snapshots
-          | Some (Student id) -> List.assoc_opt (Some id) snapshots
-          | None -> None
-        in
-        let snapshot =
-          match snapshot with
-          | Some snapshot -> snapshot
-          | None -> Snapshot.of_state ~viewer:None (Gameloop.state !game_state)
+          | Some (Student id) -> Some id
+          | Some Professor | None -> None
         in
         ignore
           (*this should be changed to only follow custom_networker.ml*)
           (Networker.Server.send_to_client_if_connected client_id
-             (Snapshot.to_string snapshot)))
+             (Snapshot.to_string_for viewer shared)))
       connected_clients;
-    Unix.sleepf (1. /. 30.)
+    (*Sleep only for what is left of this tick's 1/30 s, so the work above does
+      not slow the game down.*)
+    let elapsed = Unix.gettimeofday () -. tick_start in
+    if elapsed >= 0. && elapsed < 1. /. 30. then
+      Unix.sleepf ((1. /. 30.) -. elapsed)
   done
 
 let () =
