@@ -1,5 +1,5 @@
 import { WebSocket } from "ws";
-import { chooseKeys } from "./bot-ai.mjs";
+import { chooseKeys, makePersonality } from "./bot-ai.mjs";
 
 const url = process.env.WS_URL ?? "ws://127.0.0.1:9001";
 const count = Number(process.env.CLIENTS ?? 200);
@@ -8,7 +8,8 @@ const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const random = (min, max) => min + Math.random() * (max - min);
 // DODGE=0 brings back the old bots that press random keys.
 const dodge = (process.env.DODGE ?? "1") !== "0";
-// A dodging bot plans on every DECIDE_EVERY-th snapshot (3 = 10 times a second).
+// A dodging bot plans on every DECIDE_EVERY-th snapshot on average (3 = about
+// 10 times a second); each bot gets its own reaction speed around that.
 const decideEvery = Number(process.env.DECIDE_EVERY ?? 3);
 
 const stats = { snapshots: 0, bytes: 0, errors: 0, closed: 0 };
@@ -56,10 +57,12 @@ function connect(id) {
   });
 }
 
-// [dodgeBullets(ws, offset)] makes the bot on [ws] read its snapshots and hold
-// the keys that bot-ai.mjs chooses, sending only the keys that change.
-// [offset] spreads the bots' planning over different snapshots.
-function dodgeBullets(ws, offset) {
+// [dodgeBullets(ws)] makes the bot on [ws] read its snapshots and hold the keys
+// that bot-ai.mjs chooses, sending only the keys that change. Each bot has its
+// own personality (made from its first snapshot, which gives the arena size)
+// and its own reaction speed: it plans every [every] snapshots, starting at a
+// random one so the bots don't all plan on the same tick.
+function dodgeBullets(ws) {
   const keyNames = {
     up: "ArrowUp",
     down: "ArrowDown",
@@ -67,7 +70,9 @@ function dodgeBullets(ws, offset) {
     right: "ArrowRight",
   };
   const held = { up: false, down: false, left: false, right: false };
-  let seen = offset;
+  const every = Math.max(1, decideEvery + Math.floor(Math.random() * 3) - 1);
+  let seen = Math.floor(Math.random() * every);
+  let personality = null;
 
   ws.on("message", (data) => {
     const text = data.toString();
@@ -77,7 +82,9 @@ function dodgeBullets(ws, offset) {
 
     let wanted;
     try {
-      wanted = chooseKeys(JSON.parse(text));
+      const snapshot = JSON.parse(text);
+      if (personality === null) personality = makePersonality(snapshot.config);
+      wanted = chooseKeys(snapshot, personality);
     } catch (error) {
       stats.errors++;
       return;
@@ -125,10 +132,10 @@ try {
     await wait(50);
   }
 
-  sockets.slice(1).forEach((student, i) => {
-    if (dodge) dodgeBullets(student, i % decideEvery);
+  for (const student of sockets.slice(1)) {
+    if (dodge) dodgeBullets(student);
     else simulateMovement(student);
-  });
+  }
 
   // The professor sees every student, so its latest snapshot gives the report
   // below how the bots are doing.
@@ -170,8 +177,16 @@ try {
       const view = JSON.parse(professorView);
       const gpas = view.students.map((s) => s.gpa);
       const average = gpas.reduce((a, b) => a + b, 0) / Math.max(1, gpas.length);
+      // Different 16 by 16 spots taken by enrolled students: bots stacked on
+      // top of each other share one spot.
+      const spots = new Set(
+        view.students
+          .filter((s) => s.standing[0] === "Enrolled")
+          .map((s) => `${Math.floor(s.pos.x / 16)},${Math.floor(s.pos.y / 16)}`),
+      ).size;
       game =
         ` | ${view.phase[0]} | enrolled ${view.enrolled}/${gpas.length}` +
+        ` | ${spots} spots` +
         ` | average GPA ${average.toFixed(2)} | energy ${view.energy.toFixed(0)}`;
     }
     console.log(
