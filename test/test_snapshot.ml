@@ -99,6 +99,42 @@ let of_state_tests =
       assert_equal
         [ (1, 30); (2, 0); (3, 0); (4, 0); (5, 0) ]
         snap.cooldowns );
+    ( "the attack bar's buttons, and key 5 turning into the Final exam"
+    >:: fun _ ->
+      let press k sched =
+        match Scheduler.request_key ~running:true k sched with
+        | Ok s -> s
+        | Error _ -> assert_failure "the launch should be allowed"
+      in
+      (* 375 ticks refill an empty bar (375 * 0.267 > 100) and finish the
+         150-tick cooldown. *)
+      let rec refill n sched =
+        if n = 0 then sched
+        else
+          refill (n - 1)
+            (fst (Scheduler.tick c ~ticks_left:5400 (Random.State.make [| 0 |]) sched))
+      in
+      let button5 sched =
+        let snap = Snapshot.of_state ~sched ~viewer:None (running [ 1 ]) in
+        List.nth snap.buttons 4
+      in
+      let s0 = Scheduler.init Scheduler.default_config in
+      let snap = Snapshot.of_state ~sched:s0 ~viewer:None (running [ 1 ]) in
+      assert_equal
+        [ "Assignments"; "Concurrency"; "Recursion"; "Pattern matching"; "Prelim" ]
+        (List.map (fun (b : Snapshot.button) -> b.name) snap.buttons);
+      assert_equal [ 1; 2; 3; 4; 5 ]
+        (List.map (fun (b : Snapshot.button) -> b.key) snap.buttons);
+      assert_equal (Some 2) (button5 s0).uses_left;
+      assert_equal None (List.hd snap.buttons).uses_left;
+      (* After both Prelims, button 5 is the Final exam with one use. *)
+      let s2 = press 5 (refill 375 (press 5 s0)) in
+      assert_equal "Final exam" (button5 s2).name ~printer:Fun.id;
+      assert_equal (Some 1) (button5 s2).uses_left;
+      (* After the Final exam, it stays, spent. *)
+      let s3 = press 5 (refill 375 s2) in
+      assert_equal "Final exam" (button5 s3).name ~printer:Fun.id;
+      assert_equal (Some 0) (button5 s3).uses_left );
     ( "without a scheduler, the energy bar is full" >:: fun _ ->
       let snap = Snapshot.of_state ~viewer:None (running [ 1 ]) in
       assert_equal 100. snap.energy ~printer:string_of_float;

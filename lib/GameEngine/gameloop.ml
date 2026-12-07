@@ -69,14 +69,16 @@ let rng lp = Random.State.make [| lp.seed; State.ticks_left lp.state |]
 
 let tick lp =
   let st = lp.state in
-  (* 1. The waiting launch, if any, goes to the scheduler, which refuses it in
-     the lobby, on cooldown, or without enough energy. *)
+  (* 1. The waiting launch, if any, goes to the scheduler as a press of that
+     attack's key (so key 5 launches the Final exam once both Prelims are
+     used). The scheduler refuses it in the lobby, when the key has no uses
+     left, on cooldown, or without enough energy. *)
   let sched =
     match lp.launch with
     | None -> lp.sched
     | Some a -> (
         let running = State.phase st = State.Running in
-        match Scheduler.request ~running a lp.sched with
+        match Scheduler.request_key ~running (Pattern.key a) lp.sched with
         | Ok s -> s
         | Error _ -> lp.sched)
   in

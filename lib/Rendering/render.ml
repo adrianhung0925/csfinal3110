@@ -159,21 +159,18 @@ let draw_bullet (bullet : State.bullet) =
   | Shape.Rect { w; h } -> draw_rectangle w h (x, y)
   | Shape.Text { text; cell } -> draw_text text cell (x, y)
 
-(*Returns the cooldown ticks of a specific attack id.*)
-let rec find_cooldown_ticks id cooldowns =
-  match cooldowns with
-  | [] -> 0
-  | (id_curr, remaining) :: t ->
-      if id = id_curr then remaining else find_cooldown_ticks id t
-
-(*Draws a single attack square in the attack bar.*)
-let render_single_attack_square cooldown energy x y (id : Pattern.id) =
-  let key = Pattern.key id in
-  let name = Pattern.name id in
-  let cost = Pattern.cost id in
-  let total_cooldown_curr_pattern = Pattern.cooldown id in
-  let is_cooling_down = cooldown > 0 in
-  let available = cost <= energy && not is_cooling_down in
+(*Draws a single attack square in the attack bar, for the attack its key
+  launches now (button [b] from the snapshot). A button with no uses left is
+  drawn greyed out with "used".*)
+let render_single_attack_square energy x y (b : Snapshot.button) =
+  let key = b.key in
+  let name = b.name in
+  let cost = b.cost in
+  let cooldown = b.cooldown_left in
+  let total_cooldown_curr_pattern = b.cooldown in
+  let used_up = b.uses_left = Some 0 in
+  let is_cooling_down = cooldown > 0 && not used_up in
+  let available = cost <= energy && (not is_cooling_down) && not used_up in
 
   let slot_w = 112. in
   let slot_h = 56. in
@@ -217,13 +214,18 @@ let render_single_attack_square cooldown energy x y (id : Pattern.id) =
      bright when the attack can be launched, grey while it is cooling down. *)
   ctx##.fillStyle :=
     Js.string
-      (if energy < cost then "#e0605c"
+      (if used_up then "#8b93a1"
+       else if energy < cost then "#e0605c"
        else if available then other_player_color
        else "#8b93a1");
-  ctx##fillText
-    (Js.string (Printf.sprintf "cost %.0f" cost))
-    (num (x +. 6.))
-    (num (y +. slot_h -. 12.));
+  (* Limited attacks also show how many uses are left. *)
+  let label =
+    match b.uses_left with
+    | Some 0 -> "used"
+    | Some n -> Printf.sprintf "cost %.0f, %d left" cost n
+    | None -> Printf.sprintf "cost %.0f" cost
+  in
+  ctx##fillText (Js.string label) (num (x +. 6.)) (num (y +. slot_h -. 12.));
 
   (*cooldown overlay and seconds left *)
   if is_cooling_down then begin
@@ -243,17 +245,15 @@ let render_single_attack_square cooldown energy x y (id : Pattern.id) =
 (*Draws the attack bar on Professor's screen.*)
 let render_attack_bar (snapshot : Snapshot.t) =
   let (config : State.config) = snapshot.config in
-  let list_attacks = Pattern.all in
   (* the bar starts at the arena's left edge, 32 units below its bottom edge *)
   let bar_y = arena_y +. config.arena_h +. 32. in
 
   List.iteri
-    (fun i id ->
-      let cooldown = find_cooldown_ticks (Pattern.key id) snapshot.cooldowns in
-      render_single_attack_square cooldown snapshot.energy
+    (fun i b ->
+      render_single_attack_square snapshot.energy
         (arena_x +. (122. *. float_of_int i))
-        bar_y id)
-    list_attacks
+        bar_y b)
+    snapshot.buttons
 
 let timer_warn_color = "#e0605c"
 
@@ -630,13 +630,13 @@ let draw_energy_bar (snapshot : Snapshot.t) =
   (* a small mark at each attack's cost, so you can see what is affordable *)
   ctx##.strokeStyle := Js.string "#8b93a1";
   List.iter
-    (fun id ->
-      let mx = track_x +. (track_w *. Pattern.cost id /. snapshot.max_energy) in
+    (fun (b : Snapshot.button) ->
+      let mx = track_x +. (track_w *. b.cost /. snapshot.max_energy) in
       ctx##beginPath;
       ctx##moveTo (num mx) (num (track_y -. 3.));
       ctx##lineTo (num mx) (num (track_y +. track_h +. 3.));
       ctx##stroke)
-    Pattern.all;
+    snapshot.buttons;
 
   (* label with the numbers, to the left of the track *)
   ctx##.font := Js.string "12px sans-serif";

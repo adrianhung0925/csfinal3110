@@ -320,6 +320,14 @@ let attack_tests =
       assert_equal 100. (Scheduler.energy (scheduler lp)) ~printer:string_of_float;
       let lp = tick (start lp) in
       assert_equal [] (State.bullets (state lp)) );
+    ( "the third press of Prelim's key starts the Final exam" >:: fun _ ->
+      (* Each Prelim empties the bar; 375 ticks refill it (375 * 0.267 > 100)
+         and end its 150-tick cooldown. *)
+      let press lp = tick (handle (Launch Pattern.Prelim) lp) in
+      let lp = loop [ 1 ] |> press |> ticks 375 |> press |> ticks 375 |> press in
+      assert_bool "the Final exam is running"
+        (List.mem Pattern.Final_exam (Scheduler.running (scheduler lp)));
+      assert_equal (Some 0) (Scheduler.uses_left Pattern.Final_exam (scheduler lp)) );
     ( "Recursion hits a student at the center on tick 97" >:: fun _ ->
       (* The radius-24 circle starts at y = -24 above the center and falls 2 per
          tick from the second tick, so after n ticks it is at -24 + 2(n - 1). It

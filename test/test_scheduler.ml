@@ -7,6 +7,7 @@ let full () = Scheduler.init Scheduler.default_config
 let pp_reject r =
   match r with
   | Scheduler.Not_running -> "Not_running"
+  | Scheduler.No_uses_left -> "No_uses_left"
   | Scheduler.On_cooldown n -> "On_cooldown " ^ string_of_int n
   | Scheduler.Not_enough_energy -> "Not_enough_energy"
 
@@ -30,6 +31,17 @@ let rec ticks n s =
 
 let energy_is expected s =
   assert_equal expected (Scheduler.energy s) ~printer:string_of_float
+
+(** [refill s] is [s] after 375 ticks: enough to refill an empty bar (375 *
+    0.267 = 100.125, capped at 100) and to finish a Prelim's 150-tick
+    cooldown. *)
+let refill s = ticks 375 s
+
+(** [uses a s] is [Scheduler.uses_left a s] as text, for messages. *)
+let uses a s =
+  match Scheduler.uses_left a s with
+  | Some n -> string_of_int n
+  | None -> "None"
 
 let tests =
   "Scheduler"
@@ -59,12 +71,13 @@ let tests =
              ~printer:string_of_int;
            assert_equal [ Pattern.Assignments ] (Scheduler.running s) );
          ( "the example from scheduler.mli" >:: fun _ ->
-           let s = launch Pattern.Prelim (full ()) in
-           energy_is 20. s;
-           refused Pattern.Concurrency s Scheduler.Not_enough_energy;
-           energy_is 5. (launch Pattern.Assignments s) );
+           (* 100 - 30 = 70; Prelim costs 100, so it is refused; 70 - 50 = 20. *)
+           let s = launch Pattern.Recursion (full ()) in
+           energy_is 70. s;
+           refused Pattern.Prelim s Scheduler.Not_enough_energy;
+           energy_is 20. (launch Pattern.Pattern_matching s) );
          ( "a refusal changes nothing" >:: fun _ ->
-           let s = launch Pattern.Prelim (full ()) in
+           let s = launch Pattern.Pattern_matching (launch Pattern.Recursion (full ())) in
            refused Pattern.Concurrency s Scheduler.Not_enough_energy;
            energy_is 20. s );
          ( "cooldown is reported, and checked before energy" >:: fun _ ->
@@ -83,15 +96,79 @@ let tests =
            energy_is 85.267 (ticks 1 s);
            energy_is 100. (ticks 1 (full ())) );
          ( "refilling lands exactly on the cost" >:: fun _ ->
-           (* With a refill of 0.4: 20 + 25 * 0.4 = 30, exactly Recursion's cost.
-              Without rounding, the float sum would be 29.999..., and Recursion
-              would be refused. *)
+           (* With a refill of 0.4: Prelim empties the bar, then 75 * 0.4 = 30,
+              exactly Recursion's cost. Without rounding, the float sum would be
+              29.999..., and Recursion would be refused. *)
            let full_04 () =
              Scheduler.init { Scheduler.default_config with refill_per_tick = 0.4 }
            in
-           let s = ticks 25 (launch Pattern.Prelim (full_04 ())) in
+           let s = ticks 75 (launch Pattern.Prelim (full_04 ())) in
            energy_is 30. s;
            energy_is 0. (launch Pattern.Recursion s) );
+         ( "Prelim can be launched 2 times a round" >:: fun _ ->
+           (* Prelim empties the bar. Refilling 0.267 per tick: 374 ticks give
+              99.858 and 375 give 100.125, capped at 100, which is also past the
+              150-tick cooldown. *)
+           let s0 = full () in
+           assert_equal "2" (uses Pattern.Prelim s0) ~printer:Fun.id;
+           let s1 = launch Pattern.Prelim s0 in
+           energy_is 0. s1;
+           assert_equal "1" (uses Pattern.Prelim s1) ~printer:Fun.id;
+           energy_is 100. (refill s1);
+           let s2 = launch Pattern.Prelim (refill s1) in
+           assert_equal "0" (uses Pattern.Prelim s2) ~printer:Fun.id;
+           (* A full bar and no cooldown, but no uses left. *)
+           let s3 = refill s2 in
+           energy_is 100. s3;
+           refused Pattern.Prelim s3 Scheduler.No_uses_left;
+           energy_is 100. s3 );
+         ( "no uses left is reported before the cooldown" >:: fun _ ->
+           let s = launch Pattern.Prelim (refill (launch Pattern.Prelim (full ()))) in
+           refused Pattern.Prelim s Scheduler.No_uses_left );
+         ( "key 5 is Prelim, then the Final exam, then nothing" >:: fun _ ->
+           let press s =
+             match Scheduler.request_key ~running:true 5 s with
+             | Ok s -> s
+             | Error r -> assert_failure ("refused: " ^ pp_reject r)
+           in
+           let s0 = full () in
+           assert_equal (Some Pattern.Prelim) (Scheduler.on_key 5 s0);
+           let s2 = press (refill (press s0)) in
+           assert_equal "0" (uses Pattern.Prelim s2) ~printer:Fun.id;
+           (* Both Prelims are used: key 5 now launches the Final exam. *)
+           assert_equal (Some Pattern.Final_exam) (Scheduler.on_key 5 s2);
+           assert_equal "1" (uses Pattern.Final_exam s2) ~printer:Fun.id;
+           let s3 = press (refill s2) in
+           energy_is 0. s3;
+           assert_equal [ Pattern.Final_exam ] (Scheduler.running s3);
+           (* The Final exam is used too: key 5 does nothing, forever. *)
+           assert_equal None (Scheduler.on_key 5 s3);
+           let s4 = refill s3 in
+           energy_is 100. s4;
+           (match Scheduler.request_key ~running:true 5 s4 with
+           | Ok _ -> assert_failure "expected a refusal"
+           | Error r ->
+               assert_equal Scheduler.No_uses_left r ~printer:pp_reject);
+           match Scheduler.request_key ~running:false 5 s4 with
+           | Ok _ -> assert_failure "expected a refusal"
+           | Error r -> assert_equal Scheduler.Not_running r ~printer:pp_reject );
+         ( "other keys always launch the same attack" >:: fun _ ->
+           List.iter
+             (fun k ->
+               assert_equal (Pattern.of_key k) (Scheduler.on_key k (full ())))
+             [ 1; 2; 3; 4 ];
+           assert_equal None (Scheduler.on_key 9 (full ())) );
+         ( "other attacks have no limit" >:: fun _ ->
+           List.iter
+             (fun a ->
+               if a <> Pattern.Prelim then
+                 assert_equal None (Scheduler.uses_left a (full ())))
+             Pattern.all;
+           (* Assignments 5 times in a row, each after its 30-tick cooldown. *)
+           let rec again n s =
+             if n = 0 then s else again (n - 1) (ticks 30 (launch Pattern.Assignments s))
+           in
+           ignore (launch Pattern.Assignments (again 5 (full ()))) );
          ( "a run stops after its duration" >:: fun _ ->
            let s = launch Pattern.Assignments (full ()) in
            assert_equal [ Pattern.Assignments ] (Scheduler.running (ticks 89 s));

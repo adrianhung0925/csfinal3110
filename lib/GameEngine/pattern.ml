@@ -4,8 +4,10 @@ type id =
   | Recursion
   | Pattern_matching
   | Prelim
+  | Final_exam
 
 let all = [ Assignments; Concurrency; Recursion; Pattern_matching; Prelim ]
+let every = all @ [ Final_exam ]
 
 (******************************************************************************)
 (* The attack table: every number the Professor's attack bar depends on. *)
@@ -17,6 +19,7 @@ type info = {
   cooldown : int;  (** ticks *)
   duration : int;  (** ticks the attack keeps producing bullets *)
   damage : float;  (** GPA lost per hit by this attack's bullets *)
+  max_uses : int option;  (** launches allowed per round; [None] = no limit *)
 }
 
 let info a =
@@ -29,6 +32,7 @@ let info a =
         cooldown = 30;
         duration = 90;
         damage = 0.12;
+        max_uses = None;
       }
   | Concurrency ->
       {
@@ -38,6 +42,7 @@ let info a =
         cooldown = 45;
         duration = 150;
         damage = 0.12;
+        max_uses = None;
       }
   | Recursion ->
       {
@@ -47,6 +52,7 @@ let info a =
         cooldown = 60;
         duration = 150;
         damage = 0.12;
+        max_uses = None;
       }
   | Pattern_matching ->
       {
@@ -56,15 +62,27 @@ let info a =
         cooldown = 60;
         duration = 180;
         damage = 0.12;
+        max_uses = None;
       }
   | Prelim ->
       {
         key = 5;
         name = "Prelim";
-        cost = 80.;
+        cost = 100.;
         cooldown = 150;
         duration = 300;
         damage = 0.2;
+        max_uses = Some 2;
+      }
+  | Final_exam ->
+      {
+        key = 5;
+        name = "Final exam";
+        cost = 100.;
+        cooldown = 150;
+        duration = 360;
+        damage = 0.2;
+        max_uses = Some 1;
       }
 
 let key a = (info a).key
@@ -73,6 +91,7 @@ let name a = (info a).name
 let cost a = (info a).cost
 let cooldown a = (info a).cooldown
 let duration a = (info a).duration
+let max_uses a = (info a).max_uses
 
 (******************************************************************************)
 (* How each attack moves. Speeds are in units per tick, sizes in units. *)
@@ -115,6 +134,33 @@ let prelim_script =
   [
     (Assignments, 0); (Concurrency, 40); (Recursion, 80); (Pattern_matching, 120);
   ]
+
+(* Final exam, in three acts:
+   1. "Closing in" (ticks 0 and [final_ring2]): a wall of circles along the
+      whole border of the arena shrinks toward the center, reaching it after
+      [final_ring_ticks] ticks, with one gap [final_gap_students] students wide
+      at a random place. The gap shrinks with the wall, so students must slip
+      out through it early.
+   2. "FINAL" (tick [final_word1]) and "EXAM" (tick [final_word2]): giant words
+      sweep across from opposite sides at random heights. Only the letters'
+      drawn cells hurt, so the holes inside letters are safe spots.
+   3. "Pencils down" (from tick [final_rain_start]): every [final_rain_every]
+      ticks, [final_rain_count] small circles fall from random places at the
+      top. *)
+let final_ring2 = 100
+let final_ring_ticks = 150
+let final_ring_spacing = 20.
+let final_ring_radius = 5.
+let final_gap_students = 6.
+let final_word1 = 180
+let final_word2 = 240
+let final_word_cell = 10.
+let final_word_speed = 3.
+let final_rain_start = 300
+let final_rain_every = 6
+let final_rain_count = 2
+let final_rain_radius = 5.
+let final_rain_speed = 3.
 
 (******************************************************************************)
 (* Making bullets *)
@@ -202,6 +248,76 @@ let match_bar (c : State.config) rng =
   (if gap_x > 0. then [ piece 0. gap_x ] else [])
   @ if gap_x +. gap < c.arena_w then [ piece (gap_x +. gap) c.arena_w ] else []
 
+(** [border_point c s] is the point at distance [s] along the arena's border,
+    walking clockwise from the top-left corner. *)
+let border_point (c : State.config) s =
+  let w = c.arena_w and h = c.arena_h in
+  if s < w then (s, 0.)
+  else if s < w +. h then (w, s -. w)
+  else if s < (2. *. w) +. h then (w -. (s -. w -. h), h)
+  else (0., h -. (s -. (2. *. w) -. h))
+
+(** [closing_ring c rng] is the "Closing in" wall: circles every
+    [final_ring_spacing] along the border, all moving straight at the center so
+    that they reach it together after [final_ring_ticks] ticks, except those in
+    one gap at a random place. Random draw: where the gap is. *)
+let closing_ring (c : State.config) rng =
+  let perimeter = 2. *. (c.arena_w +. c.arena_h) in
+  let gap = final_gap_students *. c.student_size in
+  let gap_middle = Random.State.float rng perimeter in
+  let in_gap s =
+    (* Distance along the border, going round the shorter way. *)
+    let d = Float.abs (s -. gap_middle) in
+    Float.min d (perimeter -. d) < gap /. 2.
+  in
+  let n = int_of_float (perimeter /. final_ring_spacing) in
+  let cx = c.arena_w /. 2. and cy = c.arena_h /. 2. in
+  let t = float_of_int final_ring_ticks in
+  List.filter_map
+    (fun i ->
+      let s = float_of_int i *. final_ring_spacing in
+      if in_gap s then None
+      else
+        let x, y = border_point c s in
+        Some
+          (bullet Final_exam ~x ~y
+             ~vx:((cx -. x) /. t)
+             ~vy:((cy -. y) /. t)
+             (Shape.Circle { radius = final_ring_radius })))
+    (List.init n Fun.id)
+
+(** [final_word c rng text ~from_left] is [text] in giant letters entering from
+    the left or right edge at a random height. Random draw: the height. *)
+let final_word (c : State.config) rng text ~from_left =
+  let shape = Shape.Text { text; cell = final_word_cell } in
+  let hw, hh = Shape.half_extents shape in
+  let y = random_between rng hh (c.arena_h -. hh) in
+  if from_left then
+    bullet Final_exam ~x:(-.hw) ~y ~vx:final_word_speed ~vy:0. shape
+  else
+    bullet Final_exam ~x:(c.arena_w +. hw) ~y ~vx:(-.final_word_speed) ~vy:0.
+      shape
+
+(** [pencils_down c rng] is [final_rain_count] small circles falling from
+    random places at the top. Random draws: one x per circle. *)
+let pencils_down (c : State.config) rng =
+  List.init final_rain_count (fun _ ->
+      let x = random_between rng 0. c.arena_w in
+      bullet Final_exam ~x ~y:(-.final_rain_radius) ~vx:0. ~vy:final_rain_speed
+        (Shape.Circle { radius = final_rain_radius }))
+
+(** [final_exam c ~elapsed rng] is the Final exam's bullets on tick [elapsed]
+    of its run. *)
+let final_exam (c : State.config) ~elapsed rng =
+  if elapsed = 0 || elapsed = final_ring2 then closing_ring c rng
+  else if elapsed = final_word1 then
+    [ final_word c rng "FINAL" ~from_left:false ]
+  else if elapsed = final_word2 then [ final_word c rng "EXAM" ~from_left:true ]
+  else if
+    elapsed >= final_rain_start && (elapsed - final_rain_start) mod final_rain_every = 0
+  then pencils_down c rng
+  else []
+
 let rec bullets_at a ~elapsed ~ticks_left c rng =
   match a with
   | Assignments ->
@@ -230,3 +346,4 @@ let rec bullets_at a ~elapsed ~ticks_left c rng =
               (bullets_at part ~elapsed:e ~ticks_left c rng)
           else [])
         prelim_script
+  | Final_exam -> final_exam c ~elapsed rng

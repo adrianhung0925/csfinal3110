@@ -17,18 +17,29 @@ type id =
   | Pattern_matching
       (** Bars ("match arms") that sweep across the arena, each with one gap. *)
   | Prelim  (** A long combination of all the attacks above. *)
+  | Final_exam
+      (** The finale, which takes over key 5 once both Prelims are used: a wall
+          of bullets closing in from the whole border with one gap, the giant
+          words "FINAL" and "EXAM" sweeping across (the holes in the letters
+          are safe), and a closing rain of small bullets. Usable once. *)
 
 val all : id list
-(** [all] is every attack in attack-bar order:
-    [[Assignments; Concurrency; Recursion; Pattern_matching; Prelim]]. *)
+(** [all] is the five attacks on the attack bar's keys, in key order:
+    [[Assignments; Concurrency; Recursion; Pattern_matching; Prelim]].
+    [Final_exam] is not in it: it shares key 5 with [Prelim]. *)
+
+val every : id list
+(** [every] is every attack: [all] followed by [Final_exam]. *)
 
 val key : id -> int
 (** [key a] is the number key that launches [a]: [1] for [Assignments] up to
-    [5] for [Prelim]. *)
+    [5] for [Prelim] and also for [Final_exam], which replaces [Prelim] on that
+    key once it is used up (see [Scheduler.on_key]). *)
 
 val of_key : int -> id option
-(** [of_key n] is [Some a] if [key a = n], or [None] for any other number. For
-    example, [of_key 3] is [Some Recursion] and [of_key 9] is [None]. *)
+(** [of_key n] is [Some a] for the attack [a] in [all] with [key a = n], or
+    [None] for any other number. For example, [of_key 3] is [Some Recursion],
+    [of_key 5] is [Some Prelim], and [of_key 9] is [None]. *)
 
 val name : id -> string
 (** [name a] is the label shown on the attack bar, e.g. ["Pattern matching"]. *)
@@ -36,7 +47,7 @@ val name : id -> string
 val cost : id -> float
 (** [cost a] is the energy [a] burns when launched. Positive. Proposed:
     Assignments 15, Concurrency 25, Recursion 30, Pattern matching 50, Prelim
-    80. *)
+    and Final exam 100 (a full bar). *)
 
 val cooldown : id -> int
 (** [cooldown a] is the number of ticks after launching [a] before [a] can be
@@ -47,7 +58,12 @@ val cooldown : id -> int
 val duration : id -> int
 (** [duration a] is the number of ticks [a] keeps producing bullets once
     launched. Positive. Proposed: Assignments 90, Concurrency 150, Recursion
-    150, Pattern matching 180, Prelim 300. *)
+    150, Pattern matching 180, Prelim 300, Final exam 360. *)
+
+val max_uses : id -> int option
+(** [max_uses a] is [Some n] if [a] can be launched at most [n] times in one
+    round, or [None] if there is no limit. [Prelim] has [Some 2] and
+    [Final_exam] [Some 1]; every other attack has [None]. *)
 
 val bullets_at :
   id ->

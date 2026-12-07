@@ -14,8 +14,11 @@ type t = {
   energy : float;
   cooldowns : (Pattern.id * int) list;
       (** Ticks left before each attack can be launched again; every attack in
-          [Pattern.all] appears exactly once. *)
+          [Pattern.every] appears exactly once. *)
   runs : run list;  (** Launched earliest first. *)
+  launches : (Pattern.id * int) list;
+      (** How many times each attack has been launched this round; every attack
+          in [Pattern.every] appears exactly once. *)
 }
 
 (* Representation invariant: [0 <= energy <= config.max_energy]; every cooldown
@@ -23,6 +26,7 @@ type t = {
 
 type reject =
   | Not_running
+  | No_uses_left
   | On_cooldown of int
   | Not_enough_energy
 
@@ -36,8 +40,9 @@ let init c =
     {
       config = c;
       energy = c.max_energy;
-      cooldowns = List.map (fun a -> (a, 0)) Pattern.all;
+      cooldowns = List.map (fun a -> (a, 0)) Pattern.every;
       runs = [];
+      launches = List.map (fun a -> (a, 0)) Pattern.every;
     }
 
 (** [round3 e] is [e] rounded to three decimal places. Energy is rounded after
@@ -51,9 +56,20 @@ let cooldown_left a s =
   | Some n -> n
   | None -> 0
 
+let launches a s =
+  match List.assoc_opt a s.launches with
+  | Some n -> n
+  | None -> 0
+
+let uses_left a s =
+  match Pattern.max_uses a with
+  | None -> None
+  | Some n -> Some (max 0 (n - launches a s))
+
 let request ~running a s =
   let left = cooldown_left a s in
   if not running then Error Not_running
+  else if uses_left a s = Some 0 then Error No_uses_left
   else if left > 0 then Error (On_cooldown left)
   else if s.energy < Pattern.cost a then Error Not_enough_energy
   else
@@ -66,7 +82,21 @@ let request ~running a s =
             (fun (b, n) -> if b = a then (b, Pattern.cooldown a) else (b, n))
             s.cooldowns;
         runs = s.runs @ [ { attack = a; elapsed = 0 } ];
+        launches =
+          List.map
+            (fun (b, n) -> if b = a then (b, n + 1) else (b, n))
+            s.launches;
       }
+
+let on_key k s =
+  List.find_opt
+    (fun a -> Pattern.key a = k && uses_left a s <> Some 0)
+    Pattern.every
+
+let request_key ~running k s =
+  match on_key k s with
+  | Some a -> request ~running a s
+  | None -> if running then Error No_uses_left else Error Not_running
 
 let tick c ~ticks_left rng s =
   (* Ask the runs for their bullets in launch order, so the random draws always

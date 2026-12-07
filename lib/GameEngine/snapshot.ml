@@ -1,3 +1,13 @@
+type button = {
+  key : int;
+  name : string;
+  cost : float;
+  cooldown : int;
+  cooldown_left : int;
+  uses_left : int option;
+}
+[@@deriving yojson]
+
 type t = {
   viewer : State.student_id option;
   config : State.config;
@@ -11,8 +21,31 @@ type t = {
   energy : float;
   max_energy : float;
   cooldowns : (int * int) list;
+  buttons : button list;
 }
 [@@deriving yojson]
+
+(** [button sched a] is the attack-bar button for [a]'s key: the attack that key
+    launches now, or, once every attack on that key is used up, the last one
+    (shown with [uses_left = Some 0]). *)
+let button sched a =
+  let k = Pattern.key a in
+  let shown =
+    match Scheduler.on_key k sched with
+    | Some b -> b
+    | None ->
+        List.fold_left
+          (fun last b -> if Pattern.key b = k then b else last)
+          a Pattern.every
+  in
+  {
+    key = k;
+    name = Pattern.name shown;
+    cost = Pattern.cost shown;
+    cooldown = Pattern.cooldown shown;
+    cooldown_left = Scheduler.cooldown_left shown sched;
+    uses_left = Scheduler.uses_left shown sched;
+  }
 
 let of_state ?(sched = Scheduler.init Scheduler.default_config) ~viewer st =
   {
@@ -30,8 +63,11 @@ let of_state ?(sched = Scheduler.init Scheduler.default_config) ~viewer st =
     max_energy = (Scheduler.config sched).max_energy;
     cooldowns =
       List.map
-        (fun a -> (Pattern.key a, Scheduler.cooldown_left a sched))
+        (fun a ->
+          let b = button sched a in
+          (b.key, b.cooldown_left))
         Pattern.all;
+    buttons = List.map (button sched) Pattern.all;
   }
 
 let me snap =
