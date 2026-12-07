@@ -28,7 +28,7 @@ let info a =
         cost = 15.;
         cooldown = 30;
         duration = 90;
-        damage = 0.3;
+        damage = 0.15;
       }
   | Concurrency ->
       {
@@ -37,7 +37,7 @@ let info a =
         cost = 25.;
         cooldown = 45;
         duration = 150;
-        damage = 0.3;
+        damage = 0.15;
       }
   | Recursion ->
       {
@@ -46,7 +46,7 @@ let info a =
         cost = 30.;
         cooldown = 60;
         duration = 150;
-        damage = 0.3;
+        damage = 0.15;
       }
   | Pattern_matching ->
       {
@@ -55,7 +55,7 @@ let info a =
         cost = 50.;
         cooldown = 60;
         duration = 180;
-        damage = 0.3;
+        damage = 0.15;
       }
   | Prelim ->
       {
@@ -64,7 +64,7 @@ let info a =
         cost = 80.;
         cooldown = 150;
         duration = 300;
-        damage = 0.5;
+        damage = 0.25;
       }
 
 let key a = (info a).key

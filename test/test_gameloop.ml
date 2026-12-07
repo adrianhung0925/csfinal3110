@@ -270,10 +270,10 @@ let attack_tests =
     >:: fun _ ->
       (* Early in the semester the word is "A1" with cells of 8: 11 * 8 = 88
          wide, so it starts just outside a wall at x = -44 or 600 + 44 = 644,
-         moving inward at 3 units per tick, with Assignments' damage 0.3. *)
+         moving inward at 3 units per tick, with Assignments' damage 0.15. *)
       let b = the_bullet (tick (handle (Launch Pattern.Assignments) (loop [ 1 ]))) in
       assert_equal (Shape.Text { text = "A1"; cell = 8. }) b.shape;
-      assert_equal 0.3 b.damage ~printer:string_of_float;
+      assert_equal 0.15 b.damage ~printer:string_of_float;
       assert_equal 3. (Float.abs b.vel.x) ~printer:string_of_float;
       assert_bool "starts at a wall" (b.center.x = -44. || b.center.x = 644.) );
     ( "nothing spawns before the tick" >:: fun _ ->
@@ -324,10 +324,10 @@ let attack_tests =
       (* The radius-24 circle starts at y = -24 above the center and falls 2 per
          tick from the second tick, so after n ticks it is at -24 + 2(n - 1). It
          touches the student's square (top edge 192) once its bottom reaches
-         192, at y = 168: n = 97. One hit of 0.3 GPA. *)
+         192, at y = 168: n = 97. One hit of 0.15 GPA: 4.0 - 0.15 = 3.85. *)
       let lp = ticks 96 (handle (Launch Pattern.Recursion) (loop [ 1 ])) in
       assert_equal 4.0 (student 1 lp).gpa ~printer:string_of_float;
-      assert_equal 3.7 (student 1 (tick lp)).gpa ~printer:string_of_float );
+      assert_equal 3.85 (student 1 (tick lp)).gpa ~printer:string_of_float );
   ]
 
 (******************************************************************************)
@@ -359,10 +359,10 @@ let snapshot_tests =
           assert_equal viewer snap.Snapshot.viewer)
         (snapshots lp) );
     ( "a dropped student still receives snapshots" >:: fun _ ->
-      (* Student 1 starts with 0.3 GPA and stays at the center, where Recursion's
-         first circle hits on tick 97 (0.3 damage); student 2 heads to the right
+      (* Student 1 starts with 0.15 GPA and stays at the center, where Recursion's
+         first circle hits on tick 97 (0.15 damage); student 2 heads to the right
          wall, out of reach, so the round keeps running. *)
-      let config = { c with start_gpa = 0.3 } in
+      let config = { c with start_gpa = 0.15 } in
       let lp =
         loop ~config [ 1; 2 ]
         |> handle (Launch Pattern.Recursion)
