@@ -16,6 +16,25 @@ type client_role =
   | Professor
   | Student of State.student_id
 
+(* [cut_utf8 s n] is the longest start of [s] that has at most [n] bytes and
+   does not end in the middle of a multi-byte character (such as an emoji). *)
+let cut_utf8 s n =
+  if String.length s <= n then s
+  else
+    (* Bytes 0b10xxxxxx continue the character before them. *)
+    let rec back i =
+      if i > 0 && Char.code s.[i] land 0xC0 = 0x80 then back (i - 1) else i
+    in
+    String.sub s 0 (back n)
+
+(* [student_name client_id number] is the name shown for a student: the client
+   ID they typed, trimmed and cut to the round's name limit (16), or "P<number>"
+   if nothing is left, so [State.add_student] always accepts it. *)
+let student_name client_id number =
+  let limit = State.default_config.max_name_len in
+  let name = String.trim (cut_utf8 (String.trim client_id) limit) in
+  if name = "" then Printf.sprintf "P%d" number else name
+
 let run_game_server port =
   let game_state = ref (Gameloop.create State.default_config) in
 
@@ -40,7 +59,7 @@ let run_game_server port =
     (*Normal student joining*)
     | None ->
         incr next_player_id;
-        let name = Printf.sprintf "P%d" !next_player_id in
+        let name = student_name client_id !next_player_id in
         game_state := Gameloop.join !next_player_id ~name !game_state;
         let role = Student !next_player_id in
         Hashtbl.add client_roles client_id role;
