@@ -79,11 +79,17 @@ let tests =
            ignore (launch Pattern.Assignments (ticks 29 s)) );
          ( "energy refills and stops at the maximum" >:: fun _ ->
            let s = launch Pattern.Assignments (full ()) in
-           energy_is 85.4 (ticks 1 s);
+           (* 100 - 15 + 0.133 = 85.133 *)
+           energy_is 85.133 (ticks 1 s);
            energy_is 100. (ticks 1 (full ())) );
          ( "refilling lands exactly on the cost" >:: fun _ ->
-           (* 20 + 25 * 0.4 = 30, exactly Recursion's cost. *)
-           let s = ticks 25 (launch Pattern.Prelim (full ())) in
+           (* With a refill of 0.4: 20 + 25 * 0.4 = 30, exactly Recursion's cost.
+              Without rounding, the float sum would be 29.999..., and Recursion
+              would be refused. *)
+           let full_04 () =
+             Scheduler.init { Scheduler.default_config with refill_per_tick = 0.4 }
+           in
+           let s = ticks 25 (launch Pattern.Prelim (full_04 ())) in
            energy_is 30. s;
            energy_is 0. (launch Pattern.Recursion s) );
          ( "a run stops after its duration" >:: fun _ ->

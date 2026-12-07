@@ -17,8 +17,8 @@
 type config = {
   max_energy : float;  (** Size of the energy bar, e.g. [100.]. Positive. *)
   refill_per_tick : float;
-      (** Energy regained every tick, e.g. [0.4] (12 per second at 30 ticks
-          per second, so an empty bar refills in about 8 seconds).
+      (** Energy regained every tick, e.g. [0.133] (about 4 per second at 30
+          ticks per second, so an empty bar refills in about 25 seconds).
           Nonnegative. *)
 }
 (** The numbers that control the energy bar. Each attack's own cost, cooldown,
@@ -38,7 +38,7 @@ type reject =
   | Not_enough_energy
 
 val default_config : config
-(** [default_config] is a bar of [100.] that refills [0.4] per tick. *)
+(** [default_config] is a bar of [100.] that refills [0.133] per tick. *)
 
 val init : config -> t
 (** [init c] is a full energy bar ([c.max_energy]), no cooldowns, and no

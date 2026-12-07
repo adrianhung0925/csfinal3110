@@ -295,15 +295,16 @@ let attack_tests =
         (List.length (State.bullets (state lp)))
         ~printer:string_of_int );
     ( "a launch spends energy and starts the cooldown" >:: fun _ ->
-      (* 100 - 15 (Assignments' cost) + 0.4 (one tick of refill) = 85.4; the
+      (* 100 - 15 (Assignments' cost) + 0.133 (one tick of refill) = 85.133; the
          30-tick cooldown has 29 ticks left after this tick. *)
       let lp = tick (handle (Launch Pattern.Assignments) (loop [ 1 ])) in
-      assert_equal 85.4 (Scheduler.energy (scheduler lp)) ~printer:string_of_float;
+      assert_equal 85.133 (Scheduler.energy (scheduler lp)) ~printer:string_of_float;
       assert_equal 29
         (Scheduler.cooldown_left Pattern.Assignments (scheduler lp))
         ~printer:string_of_int );
     ( "a second launch during the cooldown is refused" >:: fun _ ->
-      (* Energy is spent once: 100 - 15 + 0.4 + 0.4 = 85.8, and no second word. *)
+      (* Energy is spent once: 100 - 15 + 0.133 + 0.133 = 85.266, and no second
+         word. *)
       let lp =
         loop [ 1 ]
         |> handle (Launch Pattern.Assignments)
@@ -311,7 +312,7 @@ let attack_tests =
         |> handle (Launch Pattern.Assignments)
         |> tick
       in
-      assert_equal 85.8 (Scheduler.energy (scheduler lp)) ~printer:string_of_float;
+      assert_equal 85.266 (Scheduler.energy (scheduler lp)) ~printer:string_of_float;
       assert_equal 1 (List.length (State.bullets (state lp))) ~printer:string_of_int );
     ( "a launch in the Lobby is refused and costs nothing" >:: fun _ ->
       let lp = join 1 ~name:"a" (create c) in
