@@ -76,14 +76,25 @@ let blink_alpha = 0.25
 let dimmed (s : State.student) =
   s.invuln > 0 && (s.invuln / blink_ticks) mod 2 = 1
 
-(**Draws player if alive, provided with the viewer's id and the state of the
-   student. Blinks while the student is invulnerable.*)
-let draw_player size (viewer : State.student_id option) (s : State.student) =
+(** [health_color start_gpa gpa] is the colour of another student with [gpa]
+    out of [start_gpa]: its hue goes from green (120) at full GPA through yellow
+    and orange to red (0) at 0.0. *)
+let health_color start_gpa gpa =
+  let frac = Float.max 0. (Float.min 1. (gpa /. start_gpa)) in
+  Printf.sprintf "hsl(%.0f, 75%%, 55%%)" (120. *. frac)
+
+(**Draws player if alive, provided with the round's config, the viewer's id and
+   the state of the student. Other students are coloured by their GPA, and every
+   square blinks while the student is invulnerable.*)
+let draw_player (config : State.config) (viewer : State.student_id option)
+    (s : State.student) =
   if s.standing = State.Enrolled then begin
+    let size = config.student_size in
     let x = arena_x +. s.pos.x -. (size /. 2.) in
     let y = arena_y +. s.pos.y -. (size /. 2.) in
     let fill_color =
-      if viewer = Some s.id then curr_player_color else other_player_color
+      if viewer = Some s.id then curr_player_color
+      else health_color config.start_gpa s.gpa
     in
     ctx##.fillStyle := Js.string fill_color;
     if dimmed s then ctx##.globalAlpha := num blink_alpha;
@@ -634,7 +645,6 @@ let render (snapshot : Snapshot.t) =
   setup_canvas ();
   let (config : State.config) = snapshot.config in
   draw_arena config;
-  let size_student = config.student_size in
   let (students : State.student list) = snapshot.students in
   match snapshot.phase with
   | Lobby -> draw_lobby_banner snapshot config
@@ -643,7 +653,7 @@ let render (snapshot : Snapshot.t) =
       update_deaths snapshot;
       draw_spectator_banner snapshot;
       draw_gpa snapshot;
-      List.iter (draw_player size_student snapshot.viewer) students;
+      List.iter (draw_player config snapshot.viewer) students;
       (* Clip death animations and bullets to the arena, so effects near a wall
          and bullets spawning outside it don't draw over the border, the
          background or the attack bar. save/restore removes the clip again
