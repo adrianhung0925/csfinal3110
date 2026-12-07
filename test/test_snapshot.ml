@@ -326,10 +326,118 @@ let json_tests =
           Snapshot.of_string (String.sub s 0 i ^ "}")) );
   ]
 
+(******************************************************************************)
+(* The Professor's attack bar in snapshots, and how big a snapshot gets *)
+
+let sched0 = Scheduler.init Scheduler.default_config
+
+(** [ok r] is the scheduler of an allowed launch; fails the test otherwise. *)
+let ok = function
+  | Ok s -> s
+  | Error _ -> assert_failure "the launch should be allowed"
+
+(** [sched_ticks n s] is [s] after [n] scheduler ticks early in the semester. *)
+let rec sched_ticks n s =
+  if n = 0 then s
+  else
+    sched_ticks (n - 1)
+      (fst (Scheduler.tick c ~ticks_left:5400 (Random.State.make [| 0 |]) s))
+
+(** A scheduler partway through a round: Recursion launched 1 tick ago
+    (70.267 energy, 59 cooldown ticks left). *)
+let mid_round =
+  sched_ticks 1 (ok (Scheduler.request ~running:true ~quarter:1 Pattern.Recursion sched0))
+
+(** A scheduler with all three Prelims used, so key 5 shows the Final exam
+    (375 ticks refill the bar and end Prelim's cooldown each time). *)
+let prelims_used =
+  let press s = ok (Scheduler.request_key ~running:true ~quarter:1 5 s) in
+  press (sched_ticks 375 (press (sched_ticks 375 (press sched0))))
+
+let attack_bar_tests =
+  [
+    roundtrip "round trip: energy and a cooldown partway through"
+      (Snapshot.of_state ~sched:mid_round ~viewer:(Some 1) (running [ 1 ]));
+    roundtrip "round trip: the locked Final exam button"
+      (Snapshot.of_state ~sched:prelims_used ~viewer:None (running [ 1 ]));
+    roundtrip "round trip: the Final exam used up"
+      (Snapshot.of_state
+         ~sched:(ok (Scheduler.request_key ~running:true ~quarter:4 5 prelims_used))
+         ~viewer:None (running [ 1 ]));
+    ( "cooldowns are the buttons' keys and cooldowns left" >:: fun _ ->
+      List.iter
+        (fun sched ->
+          let snap = Snapshot.of_state ~sched ~viewer:None (running [ 1 ]) in
+          assert_equal snap.cooldowns
+            (List.map
+               (fun (b : Snapshot.button) -> (b.key, b.cooldown_left))
+               snap.buttons))
+        [ sched0; mid_round; prelims_used ] );
+    ( "a launch shows up on its button" >:: fun _ ->
+      (* Recursion is key 3: cost 30, cooldown 60, 59 ticks left, no limit. *)
+      let snap = Snapshot.of_state ~sched:mid_round ~viewer:None (running [ 1 ]) in
+      let b = List.nth snap.buttons 2 in
+      assert_equal 3 b.key ~printer:string_of_int;
+      assert_equal "Recursion" b.name ~printer:Fun.id;
+      assert_equal 30. b.cost ~printer:string_of_float;
+      assert_equal 60 b.cooldown ~printer:string_of_int;
+      assert_equal 59 b.cooldown_left ~printer:string_of_int;
+      assert_equal None b.uses_left;
+      assert_equal false b.locked;
+      assert_equal 70.267 snap.energy ~cmp:(cmp_float ~epsilon:1e-6)
+        ~printer:string_of_float );
+    ( "the viewer does not change the attack bar" >:: fun _ ->
+      let st = running [ 1; 2 ] in
+      let a = Snapshot.of_state ~sched:mid_round ~viewer:None st
+      and b = Snapshot.of_state ~sched:mid_round ~viewer:(Some 2) st in
+      assert_equal { a with viewer = Some 2 } b );
+    ( "each bullet adds less than 200 bytes of JSON" >:: fun _ ->
+      (* A still circle written out is about 100 characters:
+         {"center":{"x":..,"y":..},"vel":{"x":0.0,"y":0.0},
+          "shape":["Circle",{"radius":1.0}],"damage":..} *)
+      let size n =
+        let spawned = List.init n (fun i -> dot (float_of_int i) 50. 0.5) in
+        String.length
+          (Snapshot.to_string
+             (Snapshot.of_state ~viewer:None (step ~spawned (running [ 1 ]))))
+      in
+      let per_bullet = (size 100 - size 0) / 100 in
+      assert_bool
+        (Printf.sprintf "%d bytes per bullet" per_bullet)
+        (per_bullet > 0 && per_bullet < 200) );
+    ( "the Final exam's busiest tick stays under 64 KB" >:: fun _ ->
+      (* The Final exam fills the arena with the most bullets of any attack
+         (about 190 at once, about 29 KB when we measured). 64 KB leaves
+         room, and at 30 ticks a second that is at most 2 MB/s per player. *)
+      let config = { c with start_gpa = 1000. } in
+      let rec go n st sched biggest =
+        if n = 0 then biggest
+        else
+          let sched, spawned =
+            Scheduler.tick config ~ticks_left:500 (Random.State.make [| n |]) sched
+          in
+          let st = State.step st ~moves:[] ~spawned in
+          let len =
+            String.length (Snapshot.to_string (Snapshot.of_state ~sched ~viewer:None st))
+          in
+          go (n - 1) st sched (max biggest len)
+      in
+      let sched =
+        ok (Scheduler.request ~running:true ~quarter:4 Pattern.Final_exam sched0)
+      in
+      let biggest =
+        go (Pattern.duration Pattern.Final_exam + 60) (running ~config [ 1 ]) sched 0
+      in
+      assert_bool
+        (Printf.sprintf "biggest snapshot was %d bytes" biggest)
+        (biggest > 0 && biggest < 64 * 1024) );
+  ]
+
 let tests =
   "Snapshot"
   >::: [
          "of_state" >::: of_state_tests;
          "me" >::: me_tests;
          "to_string/of_string" >::: json_tests;
+         "attack bar and size" >::: attack_bar_tests;
        ]
