@@ -320,14 +320,28 @@ let attack_tests =
       assert_equal 100. (Scheduler.energy (scheduler lp)) ~printer:string_of_float;
       let lp = tick (start lp) in
       assert_equal [] (State.bullets (state lp)) );
-    ( "the third press of Prelim's key starts the Final exam" >:: fun _ ->
-      (* Each Prelim empties the bar; 375 ticks refill it (375 * 0.267 > 100)
-         and end its 150-tick cooldown. *)
+    ( "after three Prelims, key 5 starts the Final exam in the last quarter"
+    >:: fun _ ->
+      (* A 2000-tick semester, and a GPA high enough that the Prelims can't
+         drop the student and end the round. Each Prelim empties the bar; 375
+         ticks refill it (375 * 0.267 > 100) and end its 150-tick cooldown.
+         After the three Prelims, 753 ticks have passed: quarter
+         1 + 4 * 753 / 2000 = 2, too early. After 800 more (1553 passed):
+         quarter 1 + 4 * 1553 / 2000 = 4. *)
+      let config = { c with semester_ticks = 2000; start_gpa = 100. } in
       let press lp = tick (handle (Launch Pattern.Prelim) lp) in
-      let lp = loop [ 1 ] |> press |> ticks 375 |> press |> ticks 375 |> press in
-      assert_bool "the Final exam is running"
-        (List.mem Pattern.Final_exam (Scheduler.running (scheduler lp)));
-      assert_equal (Some 0) (Scheduler.uses_left Pattern.Final_exam (scheduler lp)) );
+      let final_running lp =
+        List.mem Pattern.Final_exam (Scheduler.running (scheduler lp))
+      in
+      let lp =
+        loop ~config [ 1 ] |> press |> ticks 375 |> press |> ticks 375 |> press
+      in
+      let lp = press lp in
+      assert_bool "too early for the Final exam" (not (final_running lp));
+      let lp = press (ticks 800 lp) in
+      assert_bool "the Final exam is running" (final_running lp);
+      assert_equal (Some 0)
+        (Scheduler.uses_left Pattern.Final_exam (scheduler lp)) );
     ( "Recursion hits a student at the center on tick 97" >:: fun _ ->
       (* The radius-24 circle starts at y = -24 above the center and falls 2 per
          tick from the second tick, so after n ticks it is at -24 + 2(n - 1). It

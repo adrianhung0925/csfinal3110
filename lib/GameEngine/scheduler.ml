@@ -27,6 +27,7 @@ type t = {
 type reject =
   | Not_running
   | No_uses_left
+  | Too_early
   | On_cooldown of int
   | Not_enough_energy
 
@@ -66,10 +67,11 @@ let uses_left a s =
   | None -> None
   | Some n -> Some (max 0 (n - launches a s))
 
-let request ~running a s =
+let request ~running ~quarter a s =
   let left = cooldown_left a s in
   if not running then Error Not_running
   else if uses_left a s = Some 0 then Error No_uses_left
+  else if quarter < Pattern.from_quarter a then Error Too_early
   else if left > 0 then Error (On_cooldown left)
   else if s.energy < Pattern.cost a then Error Not_enough_energy
   else
@@ -93,9 +95,9 @@ let on_key k s =
     (fun a -> Pattern.key a = k && uses_left a s <> Some 0)
     Pattern.every
 
-let request_key ~running k s =
+let request_key ~running ~quarter k s =
   match on_key k s with
-  | Some a -> request ~running a s
+  | Some a -> request ~running ~quarter a s
   | None -> if running then Error No_uses_left else Error Not_running
 
 let tick c ~ticks_left rng s =

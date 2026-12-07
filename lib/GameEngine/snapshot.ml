@@ -5,6 +5,7 @@ type button = {
   cooldown : int;
   cooldown_left : int;
   uses_left : int option;
+  locked : bool;
 }
 [@@deriving yojson]
 
@@ -25,10 +26,11 @@ type t = {
 }
 [@@deriving yojson]
 
-(** [button sched a] is the attack-bar button for [a]'s key: the attack that key
-    launches now, or, once every attack on that key is used up, the last one
-    (shown with [uses_left = Some 0]). *)
-let button sched a =
+(** [button sched ~quarter a] is the attack-bar button for [a]'s key: the attack
+    that key launches now, or, once every attack on that key is used up, the
+    last one (shown with [uses_left = Some 0]). It is [locked] if that attack is
+    not allowed yet in quarter [quarter] of the semester. *)
+let button sched ~quarter a =
   let k = Pattern.key a in
   let shown =
     match Scheduler.on_key k sched with
@@ -45,9 +47,13 @@ let button sched a =
     cooldown = Pattern.cooldown shown;
     cooldown_left = Scheduler.cooldown_left shown sched;
     uses_left = Scheduler.uses_left shown sched;
+    locked = quarter < Pattern.from_quarter shown;
   }
 
 let of_state ?(sched = Scheduler.init Scheduler.default_config) ~viewer st =
+  let quarter =
+    Pattern.quarter (State.config st) ~ticks_left:(State.ticks_left st)
+  in
   {
     viewer;
     config = State.config st;
@@ -64,10 +70,10 @@ let of_state ?(sched = Scheduler.init Scheduler.default_config) ~viewer st =
     cooldowns =
       List.map
         (fun a ->
-          let b = button sched a in
+          let b = button sched ~quarter a in
           (b.key, b.cooldown_left))
         Pattern.all;
-    buttons = List.map (button sched) Pattern.all;
+    buttons = List.map (button sched ~quarter) Pattern.all;
   }
 
 let me snap =

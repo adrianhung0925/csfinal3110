@@ -13,13 +13,16 @@ type button = {
   key : int;  (** The number key, [1] to [5]. *)
   name : string;
       (** The attack this key launches now, e.g. ["Prelim"], or ["Final exam"]
-          once both Prelims are used. *)
+          once all three Prelims are used. *)
   cost : float;  (** Its energy cost. *)
   cooldown : int;  (** Its full cooldown in ticks, for drawing the overlay. *)
   cooldown_left : int;  (** Ticks before it can be launched again; [0] if ready. *)
   uses_left : int option;
       (** [Some n] if it can be launched [n] more times this round ([Some 0]:
           used up, the button is spent); [None] if it has no limit. *)
+  locked : bool;
+      (** [true] while it is not allowed yet in this quarter of the semester:
+          the Final exam before the last quarter ([Pattern.from_quarter]). *)
 }
 [@@deriving yojson]
 

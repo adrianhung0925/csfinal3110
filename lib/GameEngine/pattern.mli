@@ -18,10 +18,11 @@ type id =
       (** Bars ("match arms") that sweep across the arena, each with one gap. *)
   | Prelim  (** A long combination of all the attacks above. *)
   | Final_exam
-      (** The finale, which takes over key 5 once both Prelims are used: a wall
-          of bullets closing in from the whole border with one gap, the giant
-          words "FINAL" and "EXAM" sweeping across (the holes in the letters
-          are safe), and a closing rain of small bullets. Usable once. *)
+      (** The finale, which takes over key 5 once all three Prelims are used:
+          a wall of bullets closing in from the whole border with one gap, the
+          giant words "FINAL" and "EXAM" sweeping across (the holes in the
+          letters are safe), and a closing rain of small bullets. Free, usable
+          once, and only in the last quarter of the semester. *)
 
 val all : id list
 (** [all] is the five attacks on the attack bar's keys, in key order:
@@ -45,9 +46,9 @@ val name : id -> string
 (** [name a] is the label shown on the attack bar, e.g. ["Pattern matching"]. *)
 
 val cost : id -> float
-(** [cost a] is the energy [a] burns when launched. Positive. Proposed:
+(** [cost a] is the energy [a] burns when launched. Proposed:
     Assignments 15, Concurrency 25, Recursion 30, Pattern matching 50, Prelim
-    and Final exam 100 (a full bar). *)
+    100 (a full bar), Final exam 0 (free). Never negative. *)
 
 val cooldown : id -> int
 (** [cooldown a] is the number of ticks after launching [a] before [a] can be
@@ -62,8 +63,18 @@ val duration : id -> int
 
 val max_uses : id -> int option
 (** [max_uses a] is [Some n] if [a] can be launched at most [n] times in one
-    round, or [None] if there is no limit. [Prelim] has [Some 2] and
+    round, or [None] if there is no limit. [Prelim] has [Some 3] and
     [Final_exam] [Some 1]; every other attack has [None]. *)
+
+val quarter : State.config -> ticks_left:int -> int
+(** [quarter c ~ticks_left] is which quarter of the semester it is when
+    [ticks_left] ticks are left: [1] in the first quarter up to [4] in the last.
+    With a 5400-tick semester, [4051] ticks left is quarter 1, [4050] is
+    quarter 2, and [1350] or fewer is quarter 4. *)
+
+val from_quarter : id -> int
+(** [from_quarter a] is the first quarter of the semester in which [a] can be
+    launched: [4] for [Final_exam], [1] for every other attack. *)
 
 val bullets_at :
   id ->

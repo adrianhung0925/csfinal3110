@@ -161,7 +161,8 @@ let draw_bullet (bullet : State.bullet) =
 
 (*Draws a single attack square in the attack bar, for the attack its key
   launches now (button [b] from the snapshot). A button with no uses left is
-  drawn greyed out with "used".*)
+  drawn greyed out with "used"; a locked one (the Final exam before the last
+  quarter) with "last quarter".*)
 let render_single_attack_square energy x y (b : Snapshot.button) =
   let key = b.key in
   let name = b.name in
@@ -169,8 +170,9 @@ let render_single_attack_square energy x y (b : Snapshot.button) =
   let cooldown = b.cooldown_left in
   let total_cooldown_curr_pattern = b.cooldown in
   let used_up = b.uses_left = Some 0 in
-  let is_cooling_down = cooldown > 0 && not used_up in
-  let available = cost <= energy && (not is_cooling_down) && not used_up in
+  let unusable = used_up || b.locked in
+  let is_cooling_down = cooldown > 0 && not unusable in
+  let available = cost <= energy && (not is_cooling_down) && not unusable in
 
   let slot_w = 112. in
   let slot_h = 56. in
@@ -214,16 +216,21 @@ let render_single_attack_square energy x y (b : Snapshot.button) =
      bright when the attack can be launched, grey while it is cooling down. *)
   ctx##.fillStyle :=
     Js.string
-      (if used_up then "#8b93a1"
+      (if unusable then "#8b93a1"
        else if energy < cost then "#e0605c"
        else if available then other_player_color
        else "#8b93a1");
   (* Limited attacks also show how many uses are left. *)
+  let price =
+    if cost = 0. then "free" else Printf.sprintf "cost %.0f" cost
+  in
   let label =
-    match b.uses_left with
-    | Some 0 -> "used"
-    | Some n -> Printf.sprintf "cost %.0f, %d left" cost n
-    | None -> Printf.sprintf "cost %.0f" cost
+    if used_up then "used"
+    else if b.locked then "last quarter"
+    else
+      match b.uses_left with
+      | Some n -> Printf.sprintf "%s, %d left" price n
+      | None -> price
   in
   ctx##fillText (Js.string label) (num (x +. 6.)) (num (y +. slot_h -. 12.));
 
@@ -631,11 +638,13 @@ let draw_energy_bar (snapshot : Snapshot.t) =
   ctx##.strokeStyle := Js.string "#8b93a1";
   List.iter
     (fun (b : Snapshot.button) ->
-      let mx = track_x +. (track_w *. b.cost /. snapshot.max_energy) in
-      ctx##beginPath;
-      ctx##moveTo (num mx) (num (track_y -. 3.));
-      ctx##lineTo (num mx) (num (track_y +. track_h +. 3.));
-      ctx##stroke)
+      if b.cost > 0. then begin
+        let mx = track_x +. (track_w *. b.cost /. snapshot.max_energy) in
+        ctx##beginPath;
+        ctx##moveTo (num mx) (num (track_y -. 3.));
+        ctx##lineTo (num mx) (num (track_y +. track_h +. 3.));
+        ctx##stroke
+      end)
     snapshot.buttons;
 
   (* label with the numbers, to the left of the track *)

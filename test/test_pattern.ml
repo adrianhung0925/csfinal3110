@@ -115,6 +115,20 @@ let tests =
   "Pattern"
   >::: level_tests @ final_tests
        @ [
+         ( "quarters of the semester, and the Final exam only in the last"
+         >:: fun _ ->
+           (* quarter = 1 + 4 * (5400 - ticks_left) / 5400 *)
+           List.iter
+             (fun (ticks_left, q) ->
+               assert_equal q (Pattern.quarter c ~ticks_left)
+                 ~printer:string_of_int)
+             [ (5400, 1); (4051, 1); (4050, 2); (2700, 3); (1351, 3);
+               (1350, 4); (0, 4) ];
+           assert_equal 4 (Pattern.from_quarter Pattern.Final_exam)
+             ~printer:string_of_int;
+           List.iter
+             (fun a -> assert_equal 1 (Pattern.from_quarter a) ~printer:string_of_int)
+             Pattern.all );
          ( "keys 1 to 5 round-trip" >:: fun _ ->
            List.iter
              (fun a -> assert_equal (Some a) (Pattern.of_key (Pattern.key a)))
@@ -122,11 +136,11 @@ let tests =
            assert_equal [ 1; 2; 3; 4; 5 ] (List.map Pattern.key Pattern.all);
            assert_equal None (Pattern.of_key 0);
            assert_equal None (Pattern.of_key 6) );
-         ( "table numbers are positive" >:: fun _ ->
+         ( "table numbers are positive (costs: never negative)" >:: fun _ ->
            List.iter
              (fun a ->
                assert_bool (Pattern.name a)
-                 (Pattern.cost a > 0.
+                 (Pattern.cost a >= 0.
                  && Pattern.cooldown a > 0
                  && Pattern.duration a > 0))
              Pattern.every );

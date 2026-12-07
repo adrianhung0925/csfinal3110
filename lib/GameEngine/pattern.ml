@@ -20,6 +20,7 @@ type info = {
   duration : int;  (** ticks the attack keeps producing bullets *)
   damage : float;  (** GPA lost per hit by this attack's bullets *)
   max_uses : int option;  (** launches allowed per round; [None] = no limit *)
+  from_quarter : int;  (** first quarter of the semester it can be launched in *)
 }
 
 let info a =
@@ -33,6 +34,7 @@ let info a =
         duration = 90;
         damage = 0.12;
         max_uses = None;
+        from_quarter = 1;
       }
   | Concurrency ->
       {
@@ -43,6 +45,7 @@ let info a =
         duration = 150;
         damage = 0.12;
         max_uses = None;
+        from_quarter = 1;
       }
   | Recursion ->
       {
@@ -53,6 +56,7 @@ let info a =
         duration = 150;
         damage = 0.12;
         max_uses = None;
+        from_quarter = 1;
       }
   | Pattern_matching ->
       {
@@ -63,6 +67,7 @@ let info a =
         duration = 180;
         damage = 0.12;
         max_uses = None;
+        from_quarter = 1;
       }
   | Prelim ->
       {
@@ -72,17 +77,19 @@ let info a =
         cooldown = 150;
         duration = 300;
         damage = 0.2;
-        max_uses = Some 2;
+        max_uses = Some 3;
+        from_quarter = 1;
       }
   | Final_exam ->
       {
         key = 5;
         name = "Final exam";
-        cost = 100.;
+        cost = 0.;
         cooldown = 150;
         duration = 360;
         damage = 0.2;
         max_uses = Some 1;
+        from_quarter = 4;
       }
 
 let key a = (info a).key
@@ -92,6 +99,7 @@ let cost a = (info a).cost
 let cooldown a = (info a).cooldown
 let duration a = (info a).duration
 let max_uses a = (info a).max_uses
+let from_quarter a = (info a).from_quarter
 
 (******************************************************************************)
 (* How each attack moves. Speeds are in units per tick, sizes in units. *)
@@ -101,7 +109,6 @@ let max_uses a = (info a).max_uses
    Level n has cells of [assign_cell + n * assign_cell_step] and speed
    [assign_speed + n * assign_speed_step], so later assignments are bigger and
    faster. *)
-let assign_levels = 4
 let assign_every = 45
 let assign_cell = 6.
 let assign_cell_step = 2.
@@ -180,13 +187,15 @@ let bullet a ~x ~y ~vx ~vy shape : State.bullet =
 let random_between rng lo hi =
   if hi <= lo then lo else lo +. Random.State.float rng (hi -. lo)
 
-(** [assignment_level c ~ticks_left] is the level of an assignment launched
-    with [ticks_left] ticks of the semester left: 1 in the first quarter of the
-    semester, 2 in the second, 3 in the third and 4 in the last. *)
-let assignment_level (c : State.config) ~ticks_left =
+let quarter (c : State.config) ~ticks_left =
   let passed = c.semester_ticks - ticks_left in
-  let level = 1 + (assign_levels * passed / c.semester_ticks) in
-  if level < 1 then 1 else if level > assign_levels then assign_levels else level
+  let q = 1 + (4 * passed / c.semester_ticks) in
+  if q < 1 then 1 else if q > 4 then 4 else q
+
+(** [assignment_level c ~ticks_left] is the level of an assignment launched
+    with [ticks_left] ticks of the semester left: the quarter of the semester,
+    so 1 in the first quarter up to 4 in the last. *)
+let assignment_level (c : State.config) ~ticks_left = quarter c ~ticks_left
 
 (** [assignment c ~ticks_left rng] is one assignment word entering from the left
     or right edge at a random height. Random draws, in order: side, height. *)

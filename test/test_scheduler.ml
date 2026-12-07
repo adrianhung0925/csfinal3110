@@ -8,20 +8,22 @@ let pp_reject r =
   match r with
   | Scheduler.Not_running -> "Not_running"
   | Scheduler.No_uses_left -> "No_uses_left"
+  | Scheduler.Too_early -> "Too_early"
   | Scheduler.On_cooldown n -> "On_cooldown " ^ string_of_int n
   | Scheduler.Not_enough_energy -> "Not_enough_energy"
 
-(** [launch a s] is [s] after successfully launching [a]; fails the test if it
-    is refused. *)
+(** [launch a s] is [s] after successfully launching [a] in the first quarter
+    of the semester; fails the test if it is refused. *)
 let launch a s =
-  match Scheduler.request ~running:true a s with
+  match Scheduler.request ~running:true ~quarter:1 a s with
   | Ok s -> s
   | Error r -> assert_failure ("refused: " ^ pp_reject r)
 
-(** [refused a s expected] checks that launching [a] in [s] is refused for
-    reason [expected]. *)
-let refused ?(running = true) a s expected =
-  match Scheduler.request ~running a s with
+(** [refused a s expected] checks that launching [a] in [s] (in the first
+    quarter, unless [quarter] says otherwise) is refused for reason
+    [expected]. *)
+let refused ?(running = true) ?(quarter = 1) a s expected =
+  match Scheduler.request ~running ~quarter a s with
   | Ok _ -> assert_failure "expected a refusal"
   | Error r -> assert_equal expected r ~printer:pp_reject
 
@@ -105,51 +107,63 @@ let tests =
            let s = ticks 75 (launch Pattern.Prelim (full_04 ())) in
            energy_is 30. s;
            energy_is 0. (launch Pattern.Recursion s) );
-         ( "Prelim can be launched 2 times a round" >:: fun _ ->
+         ( "Prelim can be launched 3 times a round" >:: fun _ ->
            (* Prelim empties the bar. Refilling 0.267 per tick: 374 ticks give
               99.858 and 375 give 100.125, capped at 100, which is also past the
               150-tick cooldown. *)
            let s0 = full () in
-           assert_equal "2" (uses Pattern.Prelim s0) ~printer:Fun.id;
+           assert_equal "3" (uses Pattern.Prelim s0) ~printer:Fun.id;
            let s1 = launch Pattern.Prelim s0 in
            energy_is 0. s1;
-           assert_equal "1" (uses Pattern.Prelim s1) ~printer:Fun.id;
+           assert_equal "2" (uses Pattern.Prelim s1) ~printer:Fun.id;
            energy_is 100. (refill s1);
-           let s2 = launch Pattern.Prelim (refill s1) in
-           assert_equal "0" (uses Pattern.Prelim s2) ~printer:Fun.id;
+           let s3 = launch Pattern.Prelim (refill (launch Pattern.Prelim (refill s1))) in
+           assert_equal "0" (uses Pattern.Prelim s3) ~printer:Fun.id;
            (* A full bar and no cooldown, but no uses left. *)
-           let s3 = refill s2 in
-           energy_is 100. s3;
-           refused Pattern.Prelim s3 Scheduler.No_uses_left;
-           energy_is 100. s3 );
+           let s4 = refill s3 in
+           energy_is 100. s4;
+           refused Pattern.Prelim s4 Scheduler.No_uses_left;
+           energy_is 100. s4 );
          ( "no uses left is reported before the cooldown" >:: fun _ ->
-           let s = launch Pattern.Prelim (refill (launch Pattern.Prelim (full ()))) in
+           let s = launch Pattern.Prelim (refill (launch Pattern.Prelim
+             (refill (launch Pattern.Prelim (full ()))))) in
            refused Pattern.Prelim s Scheduler.No_uses_left );
+         ( "the Final exam is free, but only in the last quarter" >:: fun _ ->
+           refused ~quarter:1 Pattern.Final_exam (full ()) Scheduler.Too_early;
+           refused ~quarter:3 Pattern.Final_exam (full ()) Scheduler.Too_early;
+           (* Free: launching it from an empty bar leaves the bar empty. *)
+           let empty = launch Pattern.Prelim (full ()) in
+           energy_is 0. empty;
+           match Scheduler.request ~running:true ~quarter:4 Pattern.Final_exam empty with
+           | Ok s -> energy_is 0. s
+           | Error r -> assert_failure ("refused: " ^ pp_reject r) );
          ( "key 5 is Prelim, then the Final exam, then nothing" >:: fun _ ->
-           let press s =
-             match Scheduler.request_key ~running:true 5 s with
+           let press quarter s =
+             match Scheduler.request_key ~running:true ~quarter 5 s with
              | Ok s -> s
              | Error r -> assert_failure ("refused: " ^ pp_reject r)
            in
+           let press_refused quarter s expected =
+             match Scheduler.request_key ~running:true ~quarter 5 s with
+             | Ok _ -> assert_failure "expected a refusal"
+             | Error r -> assert_equal expected r ~printer:pp_reject
+           in
            let s0 = full () in
            assert_equal (Some Pattern.Prelim) (Scheduler.on_key 5 s0);
-           let s2 = press (refill (press s0)) in
-           assert_equal "0" (uses Pattern.Prelim s2) ~printer:Fun.id;
-           (* Both Prelims are used: key 5 now launches the Final exam. *)
-           assert_equal (Some Pattern.Final_exam) (Scheduler.on_key 5 s2);
-           assert_equal "1" (uses Pattern.Final_exam s2) ~printer:Fun.id;
-           let s3 = press (refill s2) in
-           energy_is 0. s3;
-           assert_equal [ Pattern.Final_exam ] (Scheduler.running s3);
+           let s3 = press 1 (refill (press 1 (refill (press 1 s0)))) in
+           assert_equal "0" (uses Pattern.Prelim s3) ~printer:Fun.id;
+           (* All three Prelims are used: key 5 now holds the Final exam, which
+              is refused until the last quarter, and then free. *)
+           assert_equal (Some Pattern.Final_exam) (Scheduler.on_key 5 s3);
+           press_refused 3 s3 Scheduler.Too_early;
+           let s4 = press 4 s3 in
+           energy_is 0. s4;
+           assert_equal [ Pattern.Prelim; Pattern.Final_exam ]
+             (Scheduler.running s4);
            (* The Final exam is used too: key 5 does nothing, forever. *)
-           assert_equal None (Scheduler.on_key 5 s3);
-           let s4 = refill s3 in
-           energy_is 100. s4;
-           (match Scheduler.request_key ~running:true 5 s4 with
-           | Ok _ -> assert_failure "expected a refusal"
-           | Error r ->
-               assert_equal Scheduler.No_uses_left r ~printer:pp_reject);
-           match Scheduler.request_key ~running:false 5 s4 with
+           assert_equal None (Scheduler.on_key 5 s4);
+           press_refused 4 (refill s4) Scheduler.No_uses_left;
+           match Scheduler.request_key ~running:false ~quarter:4 5 s4 with
            | Ok _ -> assert_failure "expected a refusal"
            | Error r -> assert_equal Scheduler.Not_running r ~printer:pp_reject );
          ( "other keys always launch the same attack" >:: fun _ ->

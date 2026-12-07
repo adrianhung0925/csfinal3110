@@ -3,7 +3,8 @@
     The Professor has an energy bar that refills a little every tick. Launching
     an attack burns that attack's [Pattern.cost] from the bar and starts its
     [Pattern.cooldown]. A launch is rejected if the attack has used up its
-    [Pattern.max_uses] for the round, is still cooling down, or the bar does
+    [Pattern.max_uses] for the round, is not allowed yet in this quarter of the
+    semester ([Pattern.from_quarter]), is still cooling down, or the bar does
     not have enough energy. Different attacks may run at
     the same time; each one produces bullets until its [Pattern.duration] is
     over.
@@ -31,12 +32,15 @@ type t
 
 (** Why a launch was refused. [Not_running]: the round is not in progress
     (still in the lobby, or finished). [No_uses_left]: this attack has already
-    been launched [Pattern.max_uses] times this round. [On_cooldown n]: this
+    been launched [Pattern.max_uses] times this round. [Too_early]: this
+    attack is only allowed from a later quarter of the semester
+    ([Pattern.from_quarter]). [On_cooldown n]: this
     attack can be launched again in [n] ticks. [Not_enough_energy]: the bar
     has less energy than the attack costs. *)
 type reject =
   | Not_running
   | No_uses_left
+  | Too_early
   | On_cooldown of int
   | Not_enough_energy
 
@@ -48,15 +52,19 @@ val init : config -> t
     attacks running. Raises [Invalid_argument] if [c.max_energy] is not
     positive or [c.refill_per_tick] is negative. *)
 
-val request : running:bool -> Pattern.id -> t -> (t, reject) result
-(** [request ~running a s] is the Professor trying to launch [a]. [running] is
-    whether the round is in progress ([State.phase st = State.Running]).
+val request :
+  running:bool -> quarter:int -> Pattern.id -> t -> (t, reject) result
+(** [request ~running ~quarter a s] is the Professor trying to launch [a].
+    [running] is whether the round is in progress
+    ([State.phase st = State.Running]), and [quarter] is the quarter of the
+    semester it is ([Pattern.quarter]).
 
     The checks happen in this order, and the first one that fails is the
     reason given:
     + if not [running]: [Error Not_running];
     + if [a] has been launched [n] times and [Pattern.max_uses a = Some n]:
       [Error No_uses_left];
+    + if [quarter < Pattern.from_quarter a]: [Error Too_early];
     + if [a]'s cooldown has [n > 0] ticks left: [Error (On_cooldown n)];
     + if the energy is less than [Pattern.cost a]: [Error Not_enough_energy].
 
@@ -73,12 +81,15 @@ val request : running:bool -> Pattern.id -> t -> (t, reject) result
 val on_key : int -> t -> Pattern.id option
 (** [on_key k s] is the attack that number key [k] launches now: the first
     attack in [Pattern.every] with [Pattern.key a = k] that still has uses
-    left, or [None] if there is none. Key 5 is [Prelim] until both Prelims are
-    used, then [Final_exam], then [None] once the Final exam is used too. *)
+    left, or [None] if there is none. Key 5 is [Prelim] until all three
+    Prelims are used, then [Final_exam] (which can only be launched in the last
+    quarter), then [None] once the Final exam is used too. *)
 
-val request_key : running:bool -> int -> t -> (t, reject) result
-(** [request_key ~running k s] is the Professor pressing number key [k]:
-    [request ~running a s] for [Some a = on_key k s]. If [on_key k s] is
+val request_key :
+  running:bool -> quarter:int -> int -> t -> (t, reject) result
+(** [request_key ~running ~quarter k s] is the Professor pressing number key
+    [k]: [request ~running ~quarter a s] for [Some a = on_key k s]. If
+    [on_key k s] is
     [None], it is [Error Not_running] when not [running] and
     [Error No_uses_left] otherwise. *)
 
