@@ -126,7 +126,7 @@ let rec_spread = 1.5
    gap of [pm_gap_students] student widths. *)
 let pm_every = 45
 let pm_bar_h = 12.
-let pm_gap_students = 5.
+let pm_gap_students = 6.
 let pm_speed = 2.5
 
 (* Prelim: the other attacks, each started at its own tick. *)
