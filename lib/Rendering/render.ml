@@ -71,6 +71,10 @@ let draw_arena (config : State.config) =
 let blink_ticks = 4
 let blink_alpha = 0.25
 
+(* A student sees everyone else half transparent, so their own square stands
+   out. The Professor, who has no square, sees everyone solid. *)
+let others_alpha = 0.5
+
 (** [dimmed s] is whether [s]'s square is in the dim half of a blink: [s.invuln]
     counts down from 30 after a hit, so a hit starts dimmed (30 / 4 = 7, odd). *)
 let dimmed (s : State.student) =
@@ -84,8 +88,9 @@ let health_color start_gpa gpa =
   Printf.sprintf "hsl(%.0f, 75%%, 55%%)" (120. *. frac)
 
 (**Draws player if alive, provided with the round's config, the viewer's id and
-   the state of the student. Other students are coloured by their GPA, and every
-   square blinks while the student is invulnerable.*)
+   the state of the student. Other students are coloured by their GPA and, for a
+   student viewer, half transparent; every square blinks while the student is
+   invulnerable.*)
 let draw_player (config : State.config) (viewer : State.student_id option)
     (s : State.student) =
   if s.standing = State.Enrolled then begin
@@ -96,8 +101,12 @@ let draw_player (config : State.config) (viewer : State.student_id option)
       if viewer = Some s.id then curr_player_color
       else health_color config.start_gpa s.gpa
     in
+    let base_alpha =
+      if viewer <> None && viewer <> Some s.id then others_alpha else 1.
+    in
+    let alpha = if dimmed s then base_alpha *. blink_alpha else base_alpha in
     ctx##.fillStyle := Js.string fill_color;
-    if dimmed s then ctx##.globalAlpha := num blink_alpha;
+    ctx##.globalAlpha := num alpha;
     ctx##fillRect (num x) (num y) (num size) (num size);
     ctx##.globalAlpha := num 1.
   end
