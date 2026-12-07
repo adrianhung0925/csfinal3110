@@ -270,10 +270,10 @@ let attack_tests =
     >:: fun _ ->
       (* Early in the semester the word is "A1" with cells of 8: 11 * 8 = 88
          wide, so it starts just outside a wall at x = -44 or 600 + 44 = 644,
-         moving inward at 3 units per tick, with Assignments' damage 0.3. *)
+         moving inward at 3 units per tick, with Assignments' damage 0.12. *)
       let b = the_bullet (tick (handle (Launch Pattern.Assignments) (loop [ 1 ]))) in
       assert_equal (Shape.Text { text = "A1"; cell = 8. }) b.shape;
-      assert_equal 0.3 b.damage ~printer:string_of_float;
+      assert_equal 0.12 b.damage ~printer:string_of_float;
       assert_equal 3. (Float.abs b.vel.x) ~printer:string_of_float;
       assert_bool "starts at a wall" (b.center.x = -44. || b.center.x = 644.) );
     ( "nothing spawns before the tick" >:: fun _ ->
@@ -295,15 +295,16 @@ let attack_tests =
         (List.length (State.bullets (state lp)))
         ~printer:string_of_int );
     ( "a launch spends energy and starts the cooldown" >:: fun _ ->
-      (* 100 - 15 (Assignments' cost) + 0.4 (one tick of refill) = 85.4; the
+      (* 100 - 15 (Assignments' cost) + 0.267 (one tick of refill) = 85.267; the
          30-tick cooldown has 29 ticks left after this tick. *)
       let lp = tick (handle (Launch Pattern.Assignments) (loop [ 1 ])) in
-      assert_equal 85.4 (Scheduler.energy (scheduler lp)) ~printer:string_of_float;
+      assert_equal 85.267 (Scheduler.energy (scheduler lp)) ~printer:string_of_float;
       assert_equal 29
         (Scheduler.cooldown_left Pattern.Assignments (scheduler lp))
         ~printer:string_of_int );
     ( "a second launch during the cooldown is refused" >:: fun _ ->
-      (* Energy is spent once: 100 - 15 + 0.4 + 0.4 = 85.8, and no second word. *)
+      (* Energy is spent once: 100 - 15 + 0.267 + 0.267 = 85.534, and no second
+         word. *)
       let lp =
         loop [ 1 ]
         |> handle (Launch Pattern.Assignments)
@@ -311,7 +312,7 @@ let attack_tests =
         |> handle (Launch Pattern.Assignments)
         |> tick
       in
-      assert_equal 85.8 (Scheduler.energy (scheduler lp)) ~printer:string_of_float;
+      assert_equal 85.534 (Scheduler.energy (scheduler lp)) ~printer:string_of_float;
       assert_equal 1 (List.length (State.bullets (state lp))) ~printer:string_of_int );
     ( "a launch in the Lobby is refused and costs nothing" >:: fun _ ->
       let lp = join 1 ~name:"a" (create c) in
@@ -319,14 +320,36 @@ let attack_tests =
       assert_equal 100. (Scheduler.energy (scheduler lp)) ~printer:string_of_float;
       let lp = tick (start lp) in
       assert_equal [] (State.bullets (state lp)) );
+    ( "after three Prelims, key 5 starts the Final exam in the last quarter"
+    >:: fun _ ->
+      (* A 2000-tick semester, and a GPA high enough that the Prelims can't
+         drop the student and end the round. Each Prelim empties the bar; 375
+         ticks refill it (375 * 0.267 > 100) and end its 150-tick cooldown.
+         After the three Prelims, 753 ticks have passed: quarter
+         1 + 4 * 753 / 2000 = 2, too early. After 800 more (1553 passed):
+         quarter 1 + 4 * 1553 / 2000 = 4. *)
+      let config = { c with semester_ticks = 2000; start_gpa = 100. } in
+      let press lp = tick (handle (Launch Pattern.Prelim) lp) in
+      let final_running lp =
+        List.mem Pattern.Final_exam (Scheduler.running (scheduler lp))
+      in
+      let lp =
+        loop ~config [ 1 ] |> press |> ticks 375 |> press |> ticks 375 |> press
+      in
+      let lp = press lp in
+      assert_bool "too early for the Final exam" (not (final_running lp));
+      let lp = press (ticks 800 lp) in
+      assert_bool "the Final exam is running" (final_running lp);
+      assert_equal (Some 0)
+        (Scheduler.uses_left Pattern.Final_exam (scheduler lp)) );
     ( "Recursion hits a student at the center on tick 97" >:: fun _ ->
       (* The radius-24 circle starts at y = -24 above the center and falls 2 per
          tick from the second tick, so after n ticks it is at -24 + 2(n - 1). It
          touches the student's square (top edge 192) once its bottom reaches
-         192, at y = 168: n = 97. One hit of 0.3 GPA. *)
+         192, at y = 168: n = 97. One hit of 0.12 GPA: 4.0 - 0.12 = 3.88. *)
       let lp = ticks 96 (handle (Launch Pattern.Recursion) (loop [ 1 ])) in
       assert_equal 4.0 (student 1 lp).gpa ~printer:string_of_float;
-      assert_equal 3.7 (student 1 (tick lp)).gpa ~printer:string_of_float );
+      assert_equal 3.88 (student 1 (tick lp)).gpa ~printer:string_of_float );
   ]
 
 (******************************************************************************)
@@ -358,10 +381,10 @@ let snapshot_tests =
           assert_equal viewer snap.Snapshot.viewer)
         (snapshots lp) );
     ( "a dropped student still receives snapshots" >:: fun _ ->
-      (* Student 1 starts with 0.3 GPA and stays at the center, where Recursion's
-         first circle hits on tick 97 (0.3 damage); student 2 heads to the right
+      (* Student 1 starts with 0.12 GPA and stays at the center, where Recursion's
+         first circle hits on tick 97 (0.12 damage); student 2 heads to the right
          wall, out of reach, so the round keeps running. *)
-      let config = { c with start_gpa = 0.3 } in
+      let config = { c with start_gpa = 0.12 } in
       let lp =
         loop ~config [ 1; 2 ]
         |> handle (Launch Pattern.Recursion)

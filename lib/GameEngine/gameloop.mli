@@ -26,8 +26,10 @@ type key =
     - [Disconnect id]: student [id]'s browser disconnected. Their held keys are
       forgotten, so they stand still until they come back and press a key again
       (see [State.step]).
-    - [Launch a]: the Professor launched attack [a] (one of [Pattern]'s five
-      attacks). *)
+    - [Launch a]: the Professor pressed the key of attack [a]
+      ([Pattern.key a]). The attack launched is [Scheduler.on_key] of that key,
+      so pressing [Prelim]'s key once all three Prelims are used launches the
+      Final exam (in the last quarter of the semester only). *)
 type event =
   | Key_down of State.student_id * key
   | Key_up of State.student_id * key

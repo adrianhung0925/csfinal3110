@@ -87,7 +87,7 @@ let of_state_tests =
          its 30-tick cooldown; the other four keys are ready. *)
       let sched =
         match
-          Scheduler.request ~running:true Pattern.Assignments
+          Scheduler.request ~running:true ~quarter:1 Pattern.Assignments
             (Scheduler.init Scheduler.default_config)
         with
         | Ok s -> s
@@ -99,6 +99,57 @@ let of_state_tests =
       assert_equal
         [ (1, 30); (2, 0); (3, 0); (4, 0); (5, 0) ]
         snap.cooldowns );
+    ( "the attack bar's buttons, and key 5 turning into the Final exam"
+    >:: fun _ ->
+      let press k sched =
+        match Scheduler.request_key ~running:true ~quarter:1 k sched with
+        | Ok s -> s
+        | Error _ -> assert_failure "the launch should be allowed"
+      in
+      (* 375 ticks refill an empty bar (375 * 0.267 > 100) and finish the
+         150-tick cooldown. *)
+      let rec refill n sched =
+        if n = 0 then sched
+        else
+          refill (n - 1)
+            (fst (Scheduler.tick c ~ticks_left:5400 (Random.State.make [| 0 |]) sched))
+      in
+      let button5 sched =
+        let snap = Snapshot.of_state ~sched ~viewer:None (running [ 1 ]) in
+        List.nth snap.buttons 4
+      in
+      let s0 = Scheduler.init Scheduler.default_config in
+      let snap = Snapshot.of_state ~sched:s0 ~viewer:None (running [ 1 ]) in
+      assert_equal
+        [ "Assignments"; "Concurrency"; "Recursion"; "Pattern matching"; "Prelim" ]
+        (List.map (fun (b : Snapshot.button) -> b.name) snap.buttons);
+      assert_equal [ 1; 2; 3; 4; 5 ]
+        (List.map (fun (b : Snapshot.button) -> b.key) snap.buttons);
+      assert_equal (Some 3) (button5 s0).uses_left;
+      assert_equal false (button5 s0).locked;
+      assert_equal None (List.hd snap.buttons).uses_left;
+      (* After all three Prelims, button 5 is the free Final exam with one use,
+         locked at the start of the semester (5400 ticks left: quarter 1). *)
+      let s3 = press 5 (refill 375 (press 5 (refill 375 (press 5 s0)))) in
+      assert_equal "Final exam" (button5 s3).name ~printer:Fun.id;
+      assert_equal (Some 1) (button5 s3).uses_left;
+      assert_equal 0. (button5 s3).cost ~printer:string_of_float;
+      assert_equal true (button5 s3).locked;
+      (* In the last quarter it is unlocked: in a 4-tick semester after 3
+         ticks, 1 + 4 * 3 / 4 = quarter 4. *)
+      let late =
+        step (step (step (running ~config:{ c with semester_ticks = 4 } [ 1 ])))
+      in
+      let b = List.nth (Snapshot.of_state ~sched:s3 ~viewer:None late).buttons 4 in
+      assert_equal false b.locked;
+      (* After the Final exam, it stays, spent. *)
+      let s4 =
+        match Scheduler.request_key ~running:true ~quarter:4 5 s3 with
+        | Ok s -> s
+        | Error _ -> assert_failure "the Final exam should be allowed"
+      in
+      assert_equal "Final exam" (button5 s4).name ~printer:Fun.id;
+      assert_equal (Some 0) (button5 s4).uses_left );
     ( "without a scheduler, the energy bar is full" >:: fun _ ->
       let snap = Snapshot.of_state ~viewer:None (running [ 1 ]) in
       assert_equal 100. snap.energy ~printer:string_of_float;

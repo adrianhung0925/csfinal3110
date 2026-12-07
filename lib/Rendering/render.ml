@@ -65,17 +65,50 @@ let draw_arena (config : State.config) =
   ctx##strokeRect (num arena_x) (num arena_y) (num config.arena_w)
     (num config.arena_h)
 
-(**Draws player if alive, provided with the viewer's id and the state of the
-   student.*)
-let draw_player size (viewer : State.student_id option) (s : State.student) =
+(* While a student is invulnerable after a hit, their square blinks: it is
+   dimmed for [blink_ticks] ticks, then normal for [blink_ticks] ticks, and so
+   on. It is dimmed rather than hidden so players never lose their square. *)
+let blink_ticks = 4
+let blink_alpha = 0.25
+
+(* A student sees everyone else at 10% opacity, so their own square stands out.
+   The Professor, who has no square, sees everyone solid. *)
+let others_alpha = 0.1
+
+(** [dimmed s] is whether [s]'s square is in the dim half of a blink: [s.invuln]
+    counts down from 30 after a hit, so a hit starts dimmed (30 / 4 = 7, odd). *)
+let dimmed (s : State.student) =
+  s.invuln > 0 && (s.invuln / blink_ticks) mod 2 = 1
+
+(** [health_color start_gpa gpa] is the colour of another student with [gpa]
+    out of [start_gpa]: its hue goes from green (120) at full GPA through yellow
+    and orange to red (0) at 0.0. *)
+let health_color start_gpa gpa =
+  let frac = Float.max 0. (Float.min 1. (gpa /. start_gpa)) in
+  Printf.sprintf "hsl(%.0f, 75%%, 55%%)" (120. *. frac)
+
+(**Draws player if alive, provided with the round's config, the viewer's id and
+   the state of the student. Other students are coloured by their GPA and, for a
+   student viewer, drawn at 10% opacity; every square blinks while the student is
+   invulnerable.*)
+let draw_player (config : State.config) (viewer : State.student_id option)
+    (s : State.student) =
   if s.standing = State.Enrolled then begin
+    let size = config.student_size in
     let x = arena_x +. s.pos.x -. (size /. 2.) in
     let y = arena_y +. s.pos.y -. (size /. 2.) in
     let fill_color =
-      if viewer = Some s.id then curr_player_color else other_player_color
+      if viewer = Some s.id then curr_player_color
+      else health_color config.start_gpa s.gpa
     in
+    let base_alpha =
+      if viewer <> None && viewer <> Some s.id then others_alpha else 1.
+    in
+    let alpha = if dimmed s then base_alpha *. blink_alpha else base_alpha in
     ctx##.fillStyle := Js.string fill_color;
-    ctx##fillRect (num x) (num y) (num size) (num size)
+    ctx##.globalAlpha := num alpha;
+    ctx##fillRect (num x) (num y) (num size) (num size);
+    ctx##.globalAlpha := num 1.
   end
 
 (**Draws a circle with specified radius and position.*)
@@ -126,21 +159,20 @@ let draw_bullet (bullet : State.bullet) =
   | Shape.Rect { w; h } -> draw_rectangle w h (x, y)
   | Shape.Text { text; cell } -> draw_text text cell (x, y)
 
-(*Returns the cooldown ticks of a specific attack id.*)
-let rec find_cooldown_ticks id cooldowns =
-  match cooldowns with
-  | [] -> 0
-  | (id_curr, remaining) :: t ->
-      if id = id_curr then remaining else find_cooldown_ticks id t
-
-(*Draws a single attack square in the attack bar.*)
-let render_single_attack_square cooldown energy x y (id : Pattern.id) =
-  let key = Pattern.key id in
-  let name = Pattern.name id in
-  let cost = Pattern.cost id in
-  let total_cooldown_curr_pattern = Pattern.cooldown id in
-  let is_cooling_down = cooldown > 0 in
-  let available = cost <= energy && not is_cooling_down in
+(*Draws a single attack square in the attack bar, for the attack its key
+  launches now (button [b] from the snapshot). A button with no uses left is
+  drawn greyed out with "used"; a locked one (the Final exam before the last
+  quarter) with "last quarter".*)
+let render_single_attack_square energy x y (b : Snapshot.button) =
+  let key = b.key in
+  let name = b.name in
+  let cost = b.cost in
+  let cooldown = b.cooldown_left in
+  let total_cooldown_curr_pattern = b.cooldown in
+  let used_up = b.uses_left = Some 0 in
+  let unusable = used_up || b.locked in
+  let is_cooling_down = cooldown > 0 && not unusable in
+  let available = cost <= energy && (not is_cooling_down) && not unusable in
 
   let slot_w = 112. in
   let slot_h = 56. in
@@ -184,13 +216,23 @@ let render_single_attack_square cooldown energy x y (id : Pattern.id) =
      bright when the attack can be launched, grey while it is cooling down. *)
   ctx##.fillStyle :=
     Js.string
-      (if energy < cost then "#e0605c"
+      (if unusable then "#8b93a1"
+       else if energy < cost then "#e0605c"
        else if available then other_player_color
        else "#8b93a1");
-  ctx##fillText
-    (Js.string (Printf.sprintf "cost %.0f" cost))
-    (num (x +. 6.))
-    (num (y +. slot_h -. 12.));
+  (* Limited attacks also show how many uses are left. *)
+  let price =
+    if cost = 0. then "free" else Printf.sprintf "cost %.0f" cost
+  in
+  let label =
+    if used_up then "used"
+    else if b.locked then "last quarter"
+    else
+      match b.uses_left with
+      | Some n -> Printf.sprintf "%s, %d left" price n
+      | None -> price
+  in
+  ctx##fillText (Js.string label) (num (x +. 6.)) (num (y +. slot_h -. 12.));
 
   (*cooldown overlay and seconds left *)
   if is_cooling_down then begin
@@ -210,17 +252,15 @@ let render_single_attack_square cooldown energy x y (id : Pattern.id) =
 (*Draws the attack bar on Professor's screen.*)
 let render_attack_bar (snapshot : Snapshot.t) =
   let (config : State.config) = snapshot.config in
-  let list_attacks = Pattern.all in
   (* the bar starts at the arena's left edge, 32 units below its bottom edge *)
   let bar_y = arena_y +. config.arena_h +. 32. in
 
   List.iteri
-    (fun i id ->
-      let cooldown = find_cooldown_ticks (Pattern.key id) snapshot.cooldowns in
-      render_single_attack_square cooldown snapshot.energy
+    (fun i b ->
+      render_single_attack_square snapshot.energy
         (arena_x +. (122. *. float_of_int i))
-        bar_y id)
-    list_attacks
+        bar_y b)
+    snapshot.buttons
 
 let timer_warn_color = "#e0605c"
 
@@ -597,13 +637,15 @@ let draw_energy_bar (snapshot : Snapshot.t) =
   (* a small mark at each attack's cost, so you can see what is affordable *)
   ctx##.strokeStyle := Js.string "#8b93a1";
   List.iter
-    (fun id ->
-      let mx = track_x +. (track_w *. Pattern.cost id /. snapshot.max_energy) in
-      ctx##beginPath;
-      ctx##moveTo (num mx) (num (track_y -. 3.));
-      ctx##lineTo (num mx) (num (track_y +. track_h +. 3.));
-      ctx##stroke)
-    Pattern.all;
+    (fun (b : Snapshot.button) ->
+      if b.cost > 0. then begin
+        let mx = track_x +. (track_w *. b.cost /. snapshot.max_energy) in
+        ctx##beginPath;
+        ctx##moveTo (num mx) (num (track_y -. 3.));
+        ctx##lineTo (num mx) (num (track_y +. track_h +. 3.));
+        ctx##stroke
+      end)
+    snapshot.buttons;
 
   (* label with the numbers, to the left of the track *)
   ctx##.font := Js.string "12px sans-serif";
@@ -621,7 +663,6 @@ let render (snapshot : Snapshot.t) =
   setup_canvas ();
   let (config : State.config) = snapshot.config in
   draw_arena config;
-  let size_student = config.student_size in
   let (students : State.student list) = snapshot.students in
   match snapshot.phase with
   | Lobby -> draw_lobby_banner snapshot config
@@ -630,7 +671,7 @@ let render (snapshot : Snapshot.t) =
       update_deaths snapshot;
       draw_spectator_banner snapshot;
       draw_gpa snapshot;
-      List.iter (draw_player size_student snapshot.viewer) students;
+      List.iter (draw_player config snapshot.viewer) students;
       (* Clip death animations and bullets to the arena, so effects near a wall
          and bullets spawning outside it don't draw over the border, the
          background or the attack bar. save/restore removes the clip again

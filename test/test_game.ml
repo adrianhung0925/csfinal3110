@@ -13,7 +13,10 @@ let step_world rng ~moves ~key (st, sched) =
     match Option.bind key Pattern.of_key with
     | None -> sched
     | Some a -> (
-        match Scheduler.request ~running a sched with
+        let quarter =
+          Pattern.quarter (State.config st) ~ticks_left:(State.ticks_left st)
+        in
+        match Scheduler.request ~running ~quarter a sched with
         | Ok s -> s
         | Error _ -> sched)
   in
