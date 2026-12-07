@@ -452,6 +452,169 @@ let replay_tests =
       same (replay (loop [ 1; 2 ]) frames) (replay (loop [ 1; 2 ]) frames) );
   ]
 
+(******************************************************************************)
+(* Launching through the scheduler
+
+   Expected values come from pattern.mli and scheduler.mli: a bar of 100 that
+   refills 0.267 per tick (never above 100); costs Assignments 15, Concurrency
+   25, Recursion 30, Pattern matching 50, Prelim 100; cooldowns 30, 45, 60, 60,
+   150; Assignments lasts 90 ticks. Each tick, the waiting launch is requested
+   first, then the scheduler refills energy and counts cooldowns down. *)
+
+let assert_energy expected lp =
+  assert_equal expected
+    (Scheduler.energy (scheduler lp))
+    ~cmp:(cmp_float ~epsilon:1e-6) ~printer:string_of_float
+
+let pp_attacks ids = "[" ^ String.concat "; " (List.map Pattern.name ids) ^ "]"
+
+let assert_running expected lp =
+  assert_equal expected (Scheduler.running (scheduler lp)) ~printer:pp_attacks
+
+(** [launch a lp] is [lp] after one tick on which the Professor pressed [a]. *)
+let launch a lp = tick (handle (Launch a) lp)
+
+let scheduler_tests =
+  [
+    ( "a launch without enough energy is refused and costs nothing" >:: fun _ ->
+      (* Tick 1: Prelim empties the bar, then +0.267. Tick 2: Pattern matching
+         needs 50 but there is 0.267, so it is refused: 0.267 + 0.267 = 0.534,
+         only Prelim runs, and Pattern matching's cooldown never starts. *)
+      let lp = loop [ 1 ] |> launch Pattern.Prelim |> launch Pattern.Pattern_matching in
+      assert_energy 0.534 lp;
+      assert_running [ Pattern.Prelim ] lp;
+      assert_equal 0
+        (Scheduler.cooldown_left Pattern.Pattern_matching (scheduler lp))
+        ~printer:string_of_int );
+    ( "different attacks run at the same time, earliest first" >:: fun _ ->
+      (* 100 - 15 - 25 + 2 * 0.267 = 60.534. *)
+      let lp =
+        loop [ 1 ] |> launch Pattern.Assignments |> launch Pattern.Concurrency
+      in
+      assert_running [ Pattern.Assignments; Pattern.Concurrency ] lp;
+      assert_energy 60.534 lp );
+    ( "an attack stops producing bullets after its duration" >:: fun _ ->
+      (* Launched on tick 1, Assignments runs on ticks 1 to 90 (elapsed 0 to
+         89) and is gone after tick 90. *)
+      let lp1 = launch Pattern.Assignments (loop [ 1 ]) in
+      assert_running [ Pattern.Assignments ] (ticks 88 lp1);
+      assert_running [] (ticks 89 lp1) );
+    ( "the same attack can be launched again once its cooldown is over"
+    >:: fun _ ->
+      (* Launched on tick 1, Assignments can go again on tick 1 + 30 = 31.
+         After tick 29 its cooldown has 1 tick left, so a press on tick 30 is
+         refused; a press on tick 31 starts a second run while the first
+         (90 ticks long) is still going. Energy: 100 - 15 + 0.267 = 85.267
+         after tick 1; + 29 * 0.267 = 93.010 before tick 31; - 15 + 0.267 =
+         78.277 after it. *)
+      let lp29 = ticks 28 (launch Pattern.Assignments (loop [ 1 ])) in
+      assert_equal 1
+        (Scheduler.cooldown_left Pattern.Assignments (scheduler lp29))
+        ~printer:string_of_int;
+      let lp30 = launch Pattern.Assignments lp29 in
+      assert_running [ Pattern.Assignments ] lp30;
+      let lp31 = launch Pattern.Assignments lp30 in
+      assert_running [ Pattern.Assignments; Pattern.Assignments ] lp31;
+      assert_energy 78.277 lp31 );
+    ( "energy never goes above the bar" >:: fun _ ->
+      assert_energy 100. (ticks 10 (loop [ 1 ])) );
+    ( "a launch after the round has finished is refused" >:: fun _ ->
+      let lp = ticks 2 (loop ~config:{ c with semester_ticks = 2 } [ 1 ]) in
+      assert_equal State.Finished (State.phase (state lp)) ~printer:pp_phase;
+      let lp = launch Pattern.Recursion lp in
+      assert_running [] lp;
+      assert_energy 100. lp;
+      assert_equal [] (State.bullets (state lp)) );
+    ( "a student who disconnects and presses again moves again" >:: fun _ ->
+      (* Up for one tick (300, 196), still for two, then right: (304, 196). *)
+      let lp = tick (handle (Key_down (1, Up)) (loop [ 1 ])) in
+      let lp = ticks 2 (handle (Disconnect 1) lp) in
+      let lp = tick (handle (Key_down (1, Right)) lp) in
+      assert_pos { x = 304.; y = 196. } 1 lp );
+  ]
+
+(******************************************************************************)
+(* What the snapshots tell the Professor's attack bar *)
+
+let attack_bar_tests =
+  let professor lp =
+    match snapshots lp with
+    | (None, snap) :: _ -> snap
+    | _ -> assert_failure "the Professor's snapshot should come first"
+  in
+  [
+    ( "every player's snapshot carries the same energy and cooldowns"
+    >:: fun _ ->
+      (* Recursion (key 3): 100 - 30 + 0.267 = 70.267, and 59 of its 60
+         cooldown ticks left. *)
+      let lp = launch Pattern.Recursion (loop [ 1; 2 ]) in
+      List.iter
+        (fun (_, (snap : Snapshot.t)) ->
+          assert_equal 70.267 snap.energy ~cmp:(cmp_float ~epsilon:1e-6)
+            ~printer:string_of_float;
+          assert_equal 100. snap.max_energy ~printer:string_of_float;
+          assert_equal
+            [ (1, 0); (2, 0); (3, 59); (4, 0); (5, 0) ]
+            snap.cooldowns)
+        (snapshots lp);
+      assert_equal 3 (List.length (snapshots lp)) ~printer:string_of_int );
+    ( "the Prelim button counts down its uses" >:: fun _ ->
+      (* One Prelim: 2 of 3 left, 149 of 150 cooldown ticks left. *)
+      let b5 = List.nth (professor (launch Pattern.Prelim (loop [ 1 ]))).buttons 4 in
+      assert_equal "Prelim" b5.name ~printer:Fun.id;
+      assert_equal (Some 2) b5.uses_left;
+      assert_equal 149 b5.cooldown_left ~printer:string_of_int;
+      assert_equal 150 b5.cooldown ~printer:string_of_int );
+    ( "a refused launch leaves the attack bar as it was" >:: fun _ ->
+      (* A second Recursion during its cooldown: still 59 - 1 = 58 left, and
+         the energy only refills: 70.267 + 0.267 = 70.534. *)
+      let snap =
+        professor
+          (loop [ 1 ] |> launch Pattern.Recursion |> launch Pattern.Recursion)
+      in
+      assert_equal 58 (List.nth snap.buttons 2).cooldown_left
+        ~printer:string_of_int;
+      assert_equal 70.534 snap.energy ~cmp:(cmp_float ~epsilon:1e-6)
+        ~printer:string_of_float );
+  ]
+
+(******************************************************************************)
+(* Replaying a recorded game with several launches *)
+
+let recorded_game_tests =
+  [
+    ( "a recorded game with refused launches ends as worked out by hand"
+    >:: fun _ ->
+      (* Both students start with 0.12 GPA, one hit's worth. Frame 0: the
+         Professor launches Recursion and student 2 heads right. Frame 10: a
+         second Recursion, refused (on cooldown until tick 61). Frame 20: a
+         Prelim, refused (about 75 energy, it costs 100). Frame 80: student 2,
+         at the right wall since tick 73, disconnects and stands at (592, 200).
+         As in the attack tests, Recursion's first circle reaches student 1 at
+         the center on tick 97, which drops them; student 2 is out of reach.
+         Energy: 100 - 30 + 97 * 0.267 = 95.899, which shows that neither
+         refused launch cost anything. *)
+      let config = { c with start_gpa = 0.12 } in
+      let frames =
+        List.init 97 (fun i ->
+            match i with
+            | 0 -> [ Launch Pattern.Recursion; Key_down (2, Right) ]
+            | 10 -> [ Launch Pattern.Recursion ]
+            | 20 -> [ Launch Pattern.Prelim ]
+            | 80 -> [ Disconnect 2 ]
+            | _ -> [])
+      in
+      let lp = replay (loop ~config [ 1; 2 ]) frames in
+      assert_equal State.Dropped (student 1 lp).standing;
+      assert_equal State.Enrolled (student 2 lp).standing;
+      assert_pos { x = 592.; y = 200. } 2 lp;
+      assert_equal 1 (State.kills (state lp)) ~printer:string_of_int;
+      assert_equal 1 (State.enrolled_count (state lp)) ~printer:string_of_int;
+      assert_equal State.Running (State.phase (state lp)) ~printer:pp_phase;
+      assert_running [ Pattern.Recursion ] lp;
+      assert_energy 95.899 lp );
+  ]
+
 let tests =
   "Gameloop"
   >::: [
@@ -462,4 +625,7 @@ let tests =
          "attacks" >::: attack_tests;
          "snapshots" >::: snapshot_tests;
          "replay" >::: replay_tests;
+         "scheduler" >::: scheduler_tests;
+         "attack bar" >::: attack_bar_tests;
+         "recorded game" >::: recorded_game_tests;
        ]
