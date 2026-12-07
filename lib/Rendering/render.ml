@@ -65,8 +65,19 @@ let draw_arena (config : State.config) =
   ctx##strokeRect (num arena_x) (num arena_y) (num config.arena_w)
     (num config.arena_h)
 
+(* While a student is invulnerable after a hit, their square blinks: it is
+   dimmed for [blink_ticks] ticks, then normal for [blink_ticks] ticks, and so
+   on. It is dimmed rather than hidden so players never lose their square. *)
+let blink_ticks = 4
+let blink_alpha = 0.25
+
+(** [dimmed s] is whether [s]'s square is in the dim half of a blink: [s.invuln]
+    counts down from 30 after a hit, so a hit starts dimmed (30 / 4 = 7, odd). *)
+let dimmed (s : State.student) =
+  s.invuln > 0 && (s.invuln / blink_ticks) mod 2 = 1
+
 (**Draws player if alive, provided with the viewer's id and the state of the
-   student.*)
+   student. Blinks while the student is invulnerable.*)
 let draw_player size (viewer : State.student_id option) (s : State.student) =
   if s.standing = State.Enrolled then begin
     let x = arena_x +. s.pos.x -. (size /. 2.) in
@@ -75,7 +86,9 @@ let draw_player size (viewer : State.student_id option) (s : State.student) =
       if viewer = Some s.id then curr_player_color else other_player_color
     in
     ctx##.fillStyle := Js.string fill_color;
-    ctx##fillRect (num x) (num y) (num size) (num size)
+    if dimmed s then ctx##.globalAlpha := num blink_alpha;
+    ctx##fillRect (num x) (num y) (num size) (num size);
+    ctx##.globalAlpha := num 1.
   end
 
 (**Draws a circle with specified radius and position.*)
