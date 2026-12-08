@@ -167,11 +167,16 @@ CLIENTS=50 SECONDS=60 node load-test.mjs
 
 ## 8. Installation check by a teammate
 
-These instructions were followed on a fresh copy of the code and a fresh opam switch by a teammate who did not
-write them:
+These instructions were followed on a fresh copy of the code by a teammate who did not write them:
 
-- Tester: _______________ (NetID ______)
-- Date: _______________
-- Operating system: _______________
-- OCaml version (`ocaml -version`): _______________
-- Result and any steps that had to be fixed: _______________
+- Tester: Artyom Jhangiryan (NetID aj682)
+- Date: December 7, 2026
+- Operating system: macOS 27.2.1 (Apple silicon)
+- OCaml version (`ocaml -version`): 5.3.0
+- Result and any steps that had to be fixed: Followed on a fresh clone of `main`, using an existing OCaml 5.3.0 opam
+  switch with the packages from step 2. `dune build` finished with no errors and `dune test` printed
+  `Ran: 221 ... OK`, `Ran: 31 ... OK`, `Ran: 1 ... OK` and 15 `ok` render checks. The server, gateway and web
+  server each printed the expected line. With three tabs at `http://127.0.0.1:8000/demo/index.html` (`prof`,
+  `alice`, `bob`), the first tab became the Professor, Enter started the round, keys 1–4 launched attacks and used
+  energy, and a hit lowered a student's GPA. No steps had to be fixed. One note: in the lobby, students can walk
+  but their squares are hidden behind the "Waiting for the Professor" screen until the round starts.
