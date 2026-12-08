@@ -6,6 +6,10 @@ otherwise.
 
 ## 1. What you need
 
+
+WE ONLY TESTED AND RELIABLY RAN WITH SAFARI/MACS. CHROME DID NOT WORK CONSISTENTLY, AND NOT THOROUGHLY TESTED ON WINDOWS!!
+
+
 | | Tested with | Supported |
 |---|---|---|
 | Operating system | macOS 15.6 (Apple silicon) | macOS and Linux. On Windows, use WSL (Ubuntu); not tested. |
@@ -93,8 +97,10 @@ dune build demo/demo.bc.js
 python3 -m http.server 8000 --directory .
 ```
 
-**Now play.** Open `http://localhost:8000/demo/index.html` in **three browser tabs** and connect each with a
+**Now play.** Open `http://<local-ip-address>:8000/demo/index.html` in **three browser tabs** and connect each with a
 different client ID (type it in the box, then click Connect):
+
+NOTE: This was only tested and played on a local network. Use outside the same local network would require port forwarding. 
 
 | Tab | Client ID | Role |
 |---|---|---|
@@ -135,6 +141,8 @@ such as large campus Wi-Fi, block connections between devices; a phone hotspot w
 
 With the server and gateway running (step 4), this connects a Professor bot and 49 student bots that dodge
 bullets, starts the round, and prints the server's throughput and the students' average GPA every 5 seconds:
+
+NOTE: the bot logic source code was entirely generated with AI. It is not intended to be a core element of our project, but only a tool used for testing!!
 
 ```sh
 cd gateway
