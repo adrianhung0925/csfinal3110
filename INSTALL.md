@@ -85,20 +85,23 @@ it:
 ```sh
 cd gateway
 npm install
-TCP_PORT=9000 npm start
+TCP_PORT=9000 WS_HOST=0.0.0.0 npm start
 ```
 
-It prints `WebSocket gateway listening on ws://127.0.0.1:9001 -> 127.0.0.1:9000`.
+It prints `WebSocket gateway listening on ws://0.0.0.0:9001 -> 127.0.0.1:9000`. (`WS_HOST=0.0.0.0` lets the
+page reach the gateway at the computer's network address, not only at `127.0.0.1`.)
 
 **Terminal 3: the web page.**
 
 ```sh
 dune build demo/demo.bc.js
-python3 -m http.server 8000 --directory .
+python3 -m http.server 8000 --bind 0.0.0.0 --directory .
 ```
 
-**Now play.** Open `http://<local-ip-address>:8000/demo/index.html` in **three browser tabs** and connect each with a
-different client ID (type it in the box, then click Connect):
+**Now play.** Find this computer's address on the local network (on macOS: `ipconfig getifaddr en0`, for example
+`10.48.52.215`). Open `http://<local-ip-address>:8000/demo/index.html` in **three browser tabs** and connect each
+with a different client ID (type it in the box, then click Connect). On a single computer,
+`http://127.0.0.1:8000/demo/index.html` also works.
 
 NOTE: This was only tested and played on a local network. Use outside the same local network would require port forwarding. 
 
@@ -131,10 +134,10 @@ To stop everything, press Ctrl+C in each of the three terminals.
 
 ## 5. Optional: play from other computers on the same network
 
-On the host, start the gateway with `TCP_PORT=9000 WS_HOST=0.0.0.0 npm start` and the web server with
-`python3 -m http.server 8000 --bind 0.0.0.0 --directory .`. Find the host's address on the local network (on
-macOS: `ipconfig getifaddr en0`). Each other device opens `http://<host-address>:8000/demo/index.html` and
-connects with its own client ID; the page finds the gateway on the same address automatically. Some networks,
+With the programs started as in step 4, each other device on the same network opens
+`http://<host-address>:8000/demo/index.html` (the host's local IP address from step 4) and connects with its own
+client ID; the page finds the gateway on the same address automatically. Allow `node` and `python3` through the
+host's firewall if asked. Some networks,
 such as large campus Wi-Fi, block connections between devices; a phone hotspot works.
 
 ## 6. Optional: load test with bots
@@ -155,7 +158,8 @@ CLIENTS=50 SECONDS=60 node load-test.mjs
 |---|---|
 | `dune: command not found`, or packages not found | Run `eval $(opam env --switch=csfinal3110)` in that terminal. |
 | `dune test` prints a diff of `csfinal3110.opam` | Run `dune promote`, then `dune test` again. |
-| The page says "Connecting..." or "Connection error" | The gateway (Terminal 2) isn't running, or the server (Terminal 1) isn't. Start both. |
+| The page says "Connecting..." or "Connection error" | The gateway (Terminal 2) or the server (Terminal 1) isn't running: start both. Check that the gateway was started with `WS_HOST=0.0.0.0` when you open the page at the local IP address. |
+| Clicking Connect changes nothing at all | The page's code didn't load. Run `dune build demo/demo.bc.js` from the repository root, check that `http://<address>:8000/_build/default/demo/demo.bc.js` opens, and reload with Cmd+Shift+R. |
 | The page doesn't load (404) | Start Terminal 3 from the repository root, not from `gateway/` or your home folder. |
 | `Address already in use` | An old copy is still running. Stop it, or use another port (for the server, change `9000` in both Terminal 1 and Terminal 2). |
 | Arrow keys do nothing | Click inside the page so it has the keyboard focus. Make sure this tab is a student: the first tab to connect is the Professor, who has no square. |
